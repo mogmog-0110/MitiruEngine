@@ -259,16 +259,30 @@ private:
 		m_stopPending = false;
 	}
 
-	void startSegment(int seg, std::int64_t t, std::int64_t fadeIn, int afterExit, MusicCommandBuffer& out)
+	/// offset 分だけ進んだ位置から鳴らす。区間の頭を t - offset として、ループの戻りと拍の位置をもとの周期に保つ
+	void startSegment(int seg, std::int64_t t, std::int64_t fadeIn, int afterExit, MusicCommandBuffer& out, std::int64_t offset = 0)
 	{
 		MusicCommand c;
 		c.kind = MusicCommandKind::StartInstance;
 		c.at = t;
 		c.length = fadeIn;
+		c.offset = offset;
 		c.instance = m_nextInstance++;
 		c.segment = static_cast<std::int16_t>(seg);
 		out.push(c);
-		m_current = Current{seg, c.instance, t, afterExit, true};
+		m_current = Current{seg, c.instance, t - offset, afterExit, true};
+	}
+
+	/// 今の区間の頭から rel 進んだ位置を、拍の数で to の区間の位置へ写す (to の長さで回す)
+	[[nodiscard]] std::int64_t carriedPosition(std::int64_t rel, int to) const
+	{
+		const MusicSegment& from = segment(m_current.segment);
+		const MusicSegment& dst = segment(to);
+		const std::int64_t len = segmentLength(dst, m_rate);
+		if (len <= 0) { return 0; }
+		const double beats = static_cast<double>(rel) * from.bpm / (60.0 * static_cast<double>(m_rate));
+		const auto mapped = static_cast<std::int64_t>(std::llround(beats * 60.0 * static_cast<double>(m_rate) / dst.bpm));
+		return ((mapped % len) + len) % len;
 	}
 
 	void transition(std::int64_t t, MusicCommandBuffer& out)
@@ -276,6 +290,7 @@ private:
 		const MusicTransition rule = m_pending.rule;
 		const int target = m_pending.segment;
 		m_pending.active = false;
+		const std::int64_t offset = (rule.keepPosition && rule.via < 0 && m_current.playing) ? carriedPosition(t - m_current.start, target) : 0;
 		// Exit で待った切り替えでは、前の区間の後ろに残る響きを切らない
 		if (m_current.playing && rule.sync != MusicSync::Exit)
 		{
@@ -287,7 +302,7 @@ private:
 			out.push(c);
 		}
 		if (rule.via >= 0) { startSegment(rule.via, t, samples(rule.fadeInSec), target, out); }
-		else               { startSegment(target, t, samples(rule.fadeInSec), -1, out); }
+		else               { startSegment(target, t, samples(rule.fadeInSec), -1, out, offset); }
 	}
 
 	void onExit(std::int64_t t, MusicCommandBuffer& out)

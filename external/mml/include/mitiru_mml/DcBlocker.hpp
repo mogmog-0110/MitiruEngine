@@ -26,11 +26,26 @@ public:
 	{
 		m_x1.fill(0.0f);
 		m_y1.fill(0.0f);
+		m_pending.fill(m_primeEnabled);
+	}
+
+	/// @brief true なら、最初の 1 サンプルが出力 0 になるよう内部の状態を合わせる (reset のあとも保つ)
+	/// @details 無音のチップが一定の直流を出すとき、フィルターが 0 から始まると、その直流が曲頭の減衰する段差になる。
+	void setPrimeOnFirstSample(bool enable) noexcept
+	{
+		m_primeEnabled = enable;
+		m_pending.fill(enable);
 	}
 
 	/// @brief 1 サンプル通す (channel は 0 か 1)
 	[[nodiscard]] float process(std::size_t channel, float x) noexcept
 	{
+		if (m_pending[channel])
+		{
+			m_x1[channel] = x;
+			m_y1[channel] = 0.0f;
+			m_pending[channel] = false;
+		}
 		float y = x - m_x1[channel] + m_coefficient * m_y1[channel];
 		// 無音が続いて値が非正規化数になると演算が遅くなるので、十分小さければ 0 にする
 		if (std::abs(y) < 1.0e-18f)
@@ -46,6 +61,8 @@ private:
 	float m_coefficient;
 	std::array<float, 2> m_x1{};
 	std::array<float, 2> m_y1{};
+	std::array<bool, 2> m_pending{};
+	bool m_primeEnabled = false;
 };
 
 } // namespace mitiru_mml

@@ -79,6 +79,8 @@ MITIRU_INLINE void mitiru::Engine::bindModuleSideState()
 	std::array<module::SideStateChannel, module::kMaxSideStateChannels> table{};
 	const std::int32_t n = readModuleSideStateTable(table.data(), static_cast<std::int32_t>(table.size()));
 	const std::string dropped = m_sideState.bind(table.data(), n);
+	if (m_moduleHost && m_moduleHost->isLoaded()) { m_sideState.setPartsFn(m_moduleHost->sideStatePartsFn()); }
+	else { m_sideState.setPartsFn(&module::detail::copySideStateParts); }   // 静的リンクは自 binary の表を直接読む
 	if (!dropped.empty())
 	{
 		debug::verboseOnce("sidestate.bind." + dropped,
@@ -88,13 +90,22 @@ MITIRU_INLINE void mitiru::Engine::bindModuleSideState()
 	m_sideRestorePending = false;
 }
 
-MITIRU_INLINE bool mitiru::Engine::captureModuleSideState(std::vector<std::uint8_t>& out, bool withBytes, bool deferHash)
+MITIRU_INLINE std::vector<mitiru::module::SideStatePart> mitiru::Engine::moduleSideStateParts(std::string_view channelName)
+{
+	std::vector<module::SideStatePart> parts;
+	if (m_sideState.empty()) { return parts; }
+	(void)guardModuleCallback("side state parts", [&] { parts = m_sideState.partsOf(channelName); });
+	return parts;
+}
+
+MITIRU_INLINE bool mitiru::Engine::captureModuleSideState(std::vector<std::uint8_t>& out, bool withBytes, bool deferHash,
+                                                         bool withParts)
 {
 	out.clear();
 	if (m_sideState.empty() || m_moduleMemory == nullptr) { return true; }
 	std::string error;
 	bool ok = false;
-	(void)guardModuleCallback("side state save", [&] { ok = m_sideState.capture(m_moduleMemory, withBytes, out, &error, deferHash); });
+	(void)guardModuleCallback("side state save", [&] { ok = m_sideState.capture(m_moduleMemory, withBytes, out, &error, deferHash, withParts); });
 	if (!ok)
 	{
 		debug::verboseOnce("sidestate.capture",

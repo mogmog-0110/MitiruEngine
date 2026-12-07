@@ -39,6 +39,7 @@
 #include <mitiru_mml/SampleSequencer.hpp>
 #include <mitiru_mml/WavReader.hpp>
 #include <mitiru_mml/Sf2File.hpp>
+#include <mitiru_mml/Sf2Modulators.hpp>
 #include <mitiru_mml/SfzFile.hpp>
 // 音質強化（レゾナンスフィルタ + マスター/バスエフェクト + ステレオミックス）
 #include <mitiru_mml/Biquad.hpp>
@@ -57,17 +58,43 @@
 // 現代的な音源と制作の機能 (シンセ、ドラムシンセ、SF2 サンプラー、サイドチェーン、ステム)
 #include <mitiru_mml/MmlExtensions.hpp>
 #include <mitiru_mml/SynthDriver.hpp>
+#include <mitiru_mml/Wavetable.hpp>
 #include <mitiru_mml/DrumSynthDriver.hpp>
 #include <mitiru_mml/SamplerDriver.hpp>
 #include <mitiru_mml/Dynamics.hpp>
 #include <mitiru_mml/EventTransforms.hpp>
+#include <mitiru_mml/StereoReverb.hpp>
+#include <mitiru_mml/RealFft.hpp>
+#include <mitiru_mml/PartitionedConvolver.hpp>
+#include <mitiru_mml/ReverbIr.hpp>
+#include <mitiru_mml/IrFile.hpp>
+#include <mitiru_mml/NamedReverb.hpp>
+#include <mitiru_mml/NamedReverbBus.hpp>
+#include <mitiru_mml/ReverbDirective.hpp>
+#include <mitiru_mml/StereoDelay.hpp>
 #include <mitiru_mml/SendBus.hpp>
+#include <mitiru_mml/Saturator.hpp>
+#include <mitiru_mml/ShapedSaturator.hpp>
+#include <mitiru_mml/LofiFx.hpp>
+#include <mitiru_mml/ReverseTail.hpp>
+#include <mitiru_mml/GroupLofi.hpp>
+#include <mitiru_mml/StereoEq.hpp>
+#include <mitiru_mml/BusCompressor.hpp>
+#include <mitiru_mml/MixFx.hpp>
 #include <mitiru_mml/ModernSong.hpp>
 #include <mitiru_mml/ModernSongScript.hpp>
 
 // ストリーミング (小さな塊ずつ PCM を出す) と、ゲームの状態で層を切り替える機能
+#include <mitiru_mml/TimeMarks.hpp>
+#include <mitiru_mml/TrackRate.hpp>
+#include <mitiru_mml/AdaptiveSegments.hpp>
+#include <mitiru_mml/Playhead.hpp>
 #include <mitiru_mml/LayerGains.hpp>
 #include <mitiru_mml/ChipStreamSource.hpp>
 #include <mitiru_mml/StreamingDynamics.hpp>
 #include <mitiru_mml/MultiChipStream.hpp>
 #include <mitiru_mml/ModernSongStream.hpp>
+#include <mitiru_mml/VariantStream.hpp>
+#include <mitiru_mml/Tuning.hpp>
+#include <mitiru_mml/FmVoiceDef.hpp>
+#include <mitiru_mml/AdaptiveSongPlayer.hpp>

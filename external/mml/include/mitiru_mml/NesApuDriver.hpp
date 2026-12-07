@@ -46,6 +46,17 @@ public:
 		initState();
 	}
 
+	/// @param value chip_param::DC_BLOCK のとき、直流を除く高域通過の遮断周波数 (0.1 Hz 単位。0 で従来のまま)
+	void setParam(int channel, int id, int value, int value2) override
+	{
+		static_cast<void>(channel);
+		static_cast<void>(value2);
+		if (id == chip_param::DC_BLOCK)
+		{
+			m_device.setDcBlock(static_cast<double>(value) * 0.1);
+		}
+	}
+
 	[[nodiscard]] int channelCount() const noexcept override
 	{
 		return CHANNELS;

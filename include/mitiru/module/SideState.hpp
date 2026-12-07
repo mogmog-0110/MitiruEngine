@@ -30,8 +30,10 @@ namespace detail
 ///        host は `mitiru_module_side_states` で写し取る。
 struct SideStateRegistry
 {
-	SideStateChannel channels[kMaxSideStateChannels]{};
-	std::int32_t     count = 0;
+	SideStateChannel       channels[kMaxSideStateChannels]{};
+	/// channels と同じ添字。部品ごとの hash を出せないチャンネルは nullptr (ADR 0165)
+	ModuleSideStatePartsFn parts[kMaxSideStateChannels]{};
+	std::int32_t           count = 0;
 };
 
 inline SideStateRegistry& sideStateRegistry() noexcept
@@ -46,7 +48,7 @@ inline bool sameSideStateName(const char* a, const char* b) noexcept
 }
 
 /// @return 積めたら true。同名は申告の誤りなので積まずに知らせる (後勝ちにすると片方が黙って消える)。
-inline bool registerSideStateChannel(const SideStateChannel& channel) noexcept
+inline bool registerSideStateChannel(const SideStateChannel& channel, ModuleSideStatePartsFn parts = nullptr) noexcept
 {
 	SideStateRegistry& r = sideStateRegistry();
 	for (std::int32_t i = 0; i < r.count; ++i)
@@ -63,6 +65,7 @@ inline bool registerSideStateChannel(const SideStateChannel& channel) noexcept
 		console::verbosef("MITIRU_SIDE_STATE は %d 個までなので、\"%s\" は使いません。", kMaxSideStateChannels, channel.name);
 		return false;
 	}
+	r.parts[r.count] = parts;
 	r.channels[r.count++] = channel;
 	return true;
 }
@@ -75,6 +78,17 @@ inline std::int32_t copySideStates(SideStateChannel* out, std::int32_t cap) noex
 	const std::int32_t n = (r.count < cap) ? r.count : cap;
 	for (std::int32_t i = 0; i < n; ++i) { out[i] = r.channels[i]; }
 	return r.count;
+}
+
+/// @brief ctx のチャンネルの部品ごとの hash を out へ写す (`mitiru_module_side_state_parts` の中身)。部品を持たないチャンネルは 0
+inline std::int32_t copySideStateParts(void* ctx, SideStatePart* out, std::int32_t cap) noexcept
+{
+	const SideStateRegistry& r = sideStateRegistry();
+	for (std::int32_t i = 0; i < r.count; ++i)
+	{
+		if (r.channels[i].ctx == ctx && r.parts[i] != nullptr) { return r.parts[i](ctx, out, cap); }
+	}
+	return 0;
 }
 
 template<class C>
@@ -111,6 +125,25 @@ std::uint64_t sideHashTrampoline(void* ctx, const void* /*memory*/) noexcept
 	catch (...) { return 0; }
 }
 
+template<class C>
+std::int32_t sidePartsTrampoline(void* ctx, SideStatePart* out, std::int32_t cap) noexcept
+{
+	try { return static_cast<const C*>(ctx)->partHashes(out, cap); }
+	catch (...) { return 0; }
+}
+
+/// @brief C が partHashes(SideStatePart*, int32) を持つときだけ、host へ出す関数を返す。無ければ nullptr
+template<class C>
+[[nodiscard]] ModuleSideStatePartsFn sidePartsOf(C* /*obj*/) noexcept
+{
+	if constexpr (requires(const C& c, SideStatePart* out, std::int32_t cap)
+	              { { c.partHashes(out, cap) } -> std::convertible_to<std::int32_t>; })
+	{
+		return &sidePartsTrampoline<C>;
+	}
+	else { return nullptr; }
+}
+
 /// @brief ctx を持つ窓口の kSideStateExact を立てるか落とす。保存の途中で、窓口の外に残る状態を見つけた物が呼ぶ
 inline void setSideStateExact(const void* ctx, bool exact) noexcept
 {
@@ -125,7 +158,10 @@ inline void setSideStateExact(const void* ctx, bool exact) noexcept
 /// @brief ファイルスコープの static として置き、DLL の読み込み時に窓口を積む。
 struct SideStateRegistrar
 {
-	explicit SideStateRegistrar(const SideStateChannel& channel) noexcept { (void)registerSideStateChannel(channel); }
+	explicit SideStateRegistrar(const SideStateChannel& channel, ModuleSideStatePartsFn parts = nullptr) noexcept
+	{
+		(void)registerSideStateChannel(channel, parts);
+	}
 };
 
 }  // namespace detail
@@ -178,6 +214,14 @@ extern "C" MITIRU_SIDE_STATE_EXPORT inline std::int32_t mitiru_module_side_state
 	return ::mitiru::module::detail::copySideStates(out, cap);
 }
 
+// 部品ごとの hash の表 (ADR 0165、optional)。host が replay の食い違いに部品の名前を出すときだけ引く。
+// チャンネルの物が partHashes を持たなければ何も返さず、host はチャンネルの名前までを出す。
+extern "C" MITIRU_SIDE_STATE_EXPORT inline std::int32_t mitiru_module_side_state_parts(
+	void* ctx, ::mitiru::module::SideStatePart* out, std::int32_t cap) noexcept
+{
+	return ::mitiru::module::detail::copySideStateParts(ctx, out, cap);
+}
+
 #define MITIRU_SIDE_STATE_CAT_(a, b) a##b
 #define MITIRU_SIDE_STATE_CAT(a, b)  MITIRU_SIDE_STATE_CAT_(a, b)
 
@@ -186,4 +230,5 @@ extern "C" MITIRU_SIDE_STATE_EXPORT inline std::int32_t mitiru_module_side_state
 #define MITIRU_SIDE_STATE(name, version, object)                                                  \
 	static const ::mitiru::module::detail::SideStateRegistrar                                       \
 		MITIRU_SIDE_STATE_CAT(_mitiruSideState_, __LINE__){                                          \
-			::mitiru::module::makeSideStateChannel((name), (version), &(object))}
+			::mitiru::module::makeSideStateChannel((name), (version), &(object)),                       \
+			::mitiru::module::detail::sidePartsOf(&(object))}

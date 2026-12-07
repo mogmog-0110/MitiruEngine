@@ -3,19 +3,28 @@
 /// @details 環境変数 MITIRU_MML_TEST_SF2 に SF2 のパスを渡したときだけ動く。無ければ全部スキップする (CI で落ちない)。
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "Analysis.hpp"
 #include "RealSf2Examples.hpp"
+#include "StreamTestUtil.hpp"
 
 #include <mitiru_mml/ModernSongScript.hpp>
+#include <mitiru_mml/ModernSongStream.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <fstream>
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
+
+#ifndef MITIRU_MML_EXAMPLES_DIR
+#define MITIRU_MML_EXAMPLES_DIR "."
+#endif
 
 using namespace mitiru_mml;
 using namespace mitiru_mml_test;
@@ -243,4 +252,166 @@ TEST_CASE("The GM showcase song renders without clipping and with every group au
 	}
 	const auto second = parsed.song.render();
 	CHECK(second.mix.samples == result.mix.samples);
+}
+
+TEST_CASE("Real SF2 zones keep their modulators, LFOs and filters for mods=on", "[mml][realsf2][sf2mods]")
+{
+	const auto sf = realSoundFont();
+	if (!sf)
+	{
+		SKIP("MITIRU_MML_TEST_SF2 is not set");
+	}
+	int zones = 0;
+	int withLfo = 0;
+	int withFilter = 0;
+	int withExtraModulators = 0;
+	for (const int program : {0, 24, 33, 40, 48, 56, 73, 81})
+	{
+		const int index = sf->findPreset(0, program);
+		REQUIRE(index >= 0);
+		const auto instrument = sf->buildInstrument(index, 44100);
+		for (const auto& zone : instrument.zones())
+		{
+			++zones;
+			CHECK(zone.modulators.size() >= 3);
+			CHECK((zone.filterHz > 0.0f) == (zone.filterFcCents < 13000));
+			withLfo += (zone.vibLfoToPitchCents != 0 || zone.modLfoToPitchCents != 0 || zone.modLfoToFcCents != 0 || zone.modLfoToVolumeCb != 0) ? 1 : 0;
+			withFilter += (zone.filterFcCents < 13000) ? 1 : 0;
+			withExtraModulators += (zone.modulators.size() > 3) ? 1 : 0;
+		}
+	}
+	std::cout << "real SF2 zones " << zones << " with an LFO depth " << withLfo << " with a filter " << withFilter
+		<< " with more than the 3 default modulators " << withExtraModulators << std::endl;
+	CHECK(zones > 10);
+}
+
+TEST_CASE("Real SF2: velocity attenuation, pitch bend and the modulation wheel work with mods=on", "[mml][realsf2][sf2mods]")
+{
+	const auto sf = realSoundFont();
+	if (!sf)
+	{
+		SKIP("MITIRU_MML_TEST_SF2 is not set");
+	}
+	const auto render = [&](const std::string& mods, const std::string& mml)
+	{
+		return renderOnRealSf2("#track t chip=sampler voice=0 " + mods + " group=g\n" + mml + "\n", 1.0);
+	};
+	const auto level = [](const ModernSong::Result& r)
+	{
+		return rmsDbOf(monoOf(r.mix), static_cast<std::size_t>(0.1 * 44100.0), static_cast<std::size_t>(0.6 * 44100.0));
+	};
+	// ピアノ (A4)。GeneralUser GS はベロシティ→減衰を 800 cB で持つので、ベロシティ 68 (V8) では concave(59) × 800 cB = 9.0 dB 弱まる
+	const double full = level(render("mods=on", "V15 O4 L2 A")) - level(render("", "V15 O4 L2 A"));
+	const double soft = level(render("mods=on", "V8 O4 L2 A")) - level(render("", "V8 O4 L2 A"));
+	std::cout << "real piano mods on - off, V15 " << full << " dB, V8 " << soft << " dB" << std::endl;
+	CHECK(std::fabs(full) < 3.0);
+	CHECK_THAT(soft - full, Catch::Matchers::WithinAbs(-9.04, 0.3));
+
+	// ピッチベンド: 感度 2 半音で +198 セント
+	const auto pitch = [&](const std::string& params)
+	{
+		const auto r = render("mods=on", "V15 O4 L2 " + params + " A");
+		const auto mono = monoOf(r.mix);
+		return autocorrelationHz(mono, static_cast<std::size_t>(0.2 * 44100.0), 8192, 44100.0, 440.0 * 1.06);
+	};
+	const double bent = centsBetween(pitch("Xbend=8191"), pitch(""));
+	std::cout << "real piano bend cents " << bent << std::endl;
+	CHECK_THAT(bent, Catch::Matchers::WithinAbs(198.4, 6.0));
+
+	// モジュレーションホイール: 音は変わり、振幅は飽和しない
+	const auto still = render("mods=on", "V15 O3 L1 Xcc1=0 A");
+	const auto wheel = render("mods=on", "V15 O3 L1 Xcc1=127 A");
+	CHECK_FALSE(sameBits(still.mix.samples, wheel.mix.samples));
+	CHECK(peakOfStereo(wheel.mix) < 1.0);
+	CHECK(peakOfStereo(wheel.mix) > 0.01);
+}
+
+TEST_CASE("Real SF2: songs with mods=on are deterministic and stream the same bits as the batch render", "[mml][realsf2][sf2mods]")
+{
+	const auto sf = realSoundFont();
+	if (!sf)
+	{
+		SKIP("MITIRU_MML_TEST_SF2 is not set");
+	}
+	const std::string text =
+		"#tempo 120\n#limiter off\n#tail 1.0\n"
+		"#track a chip=sampler voice=0 mods=on group=g\nV13 O4 L2 Xbend=0>8191/2 A Xcc1=0>127/2 C Xcc1=0 E L4 Xcc74=100 G R\n"
+		"#track b chip=sampler voice=48 mods=on group=g\nV10 O3 L1 Xcc1=60 C+ Xcc11=70 E\n"
+		"#track c chip=sampler voice=33 group=h\nV12 O2 L8 [A A R A]2\n"
+		"#track d chip=sampler drum=kit mods=on group=h\nV12 O2 L8 C F+ D F+ C C D F+\n";
+	auto parsed = ModernSongScript::parse(text, sf);
+	REQUIRE(parsed.ok());
+	const auto first = parsed.song.render();
+	const auto second = parsed.song.render();
+	CHECK(sameBits(first.mix.samples, second.mix.samples));
+	CHECK(peakOfStereo(first.mix) > 0.05);
+	CHECK(peakOfStereo(first.mix) < 1.0);
+	for (const auto& plan : {fixedChunk(511), fixedChunk(WHOLE_SONG), randomChunks(21, 3000)})
+	{
+		ModernSongStream stream(parsed.song);
+		CHECK(sameBits(drain(stream, plan), first.mix.samples));
+	}
+}
+
+TEST_CASE("Report the modulators in a real SF2 piano and strings preset", "[.report][realsf2]")
+{
+	const auto sf = realSoundFont();
+	if (!sf)
+	{
+		SKIP("MITIRU_MML_TEST_SF2 is not set");
+	}
+	for (const int program : {0, 48})
+	{
+		const auto instrument = sf->buildInstrument(sf->findPreset(0, program), 44100);
+		std::vector<std::string> seen;
+		for (const auto& zone : instrument.zones())
+		{
+			for (const auto& m : zone.modulators)
+			{
+				const std::string line = "src " + std::to_string(m.srcOper) + " dest " + std::to_string(m.destOper)
+					+ " amount " + std::to_string(m.amount) + " amtSrc " + std::to_string(m.amtSrcOper) + " trans " + std::to_string(m.transOper);
+				if (std::find(seen.begin(), seen.end(), line) == seen.end())
+				{
+					seen.push_back(line);
+				}
+			}
+		}
+		std::cout << "program " << program << " distinct modulators " << seen.size() << std::endl;
+		for (const auto& line : seen)
+		{
+			std::cout << "  " << line << std::endl;
+		}
+	}
+}
+
+TEST_CASE("Real SF2: the sampler_mods example renders audibly, deterministically and streams the same bits", "[mml][realsf2][sf2mods][examples]")
+{
+	const auto sf = realSoundFont();
+	if (!sf)
+	{
+		SKIP("MITIRU_MML_TEST_SF2 is not set");
+	}
+	std::ifstream in(std::string(MITIRU_MML_EXAMPLES_DIR) + "/sampler_mods.mml", std::ios::binary);
+	std::ostringstream buffer;
+	buffer << in.rdbuf();
+	const std::string text = buffer.str();
+	REQUIRE_FALSE(text.empty());
+	auto parsed = ModernSongScript::parse(text, sf);
+	REQUIRE(parsed.ok());
+	const auto first = parsed.song.render();
+	const auto second = parsed.song.render();
+	CHECK(sameBits(first.mix.samples, second.mix.samples));
+	CHECK(peakOfStereo(first.mix) > 0.1);
+	CHECK(peakOfStereo(first.mix) <= 0.9999);
+	REQUIRE(first.stems.size() >= 3);
+	for (const auto& stem : first.stems)
+	{
+		INFO(stem.name);
+		CHECK(peakOfStereo(stem.audio) > 0.001);
+	}
+	for (const auto& plan : {fixedChunk(511), fixedChunk(WHOLE_SONG), randomChunks(33, 3000)})
+	{
+		ModernSongStream stream(parsed.song);
+		CHECK(sameBits(drain(stream, plan), first.mix.samples));
+	}
 }

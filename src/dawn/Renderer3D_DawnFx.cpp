@@ -142,6 +142,19 @@ void DawnRenderer3D::applyColorLut(std::uint8_t number)
 	m_colorLookNumber = number;
 }
 
+void DawnRenderer3D::setHostColorLook(int number)
+{
+	m_hostColorLook = 0;
+	if (number <= 0) { return; }
+	features::use(features::Feature::ColorLut);
+	if (!m_colorFinish || m_colorFinish->looks().find(number) == nullptr)
+	{
+		::mitiru::render::detail::warnColorLutMissing(!m_colorFinish);
+		return;
+	}
+	m_hostColorLook = number;
+}
+
 } // namespace mitiru::render::dawn_detail
 
 namespace mitiru::render
@@ -151,6 +164,11 @@ bool dawnDeclareColorLooks(IRenderer3D& renderer, const char* manifestPath)
 {
 	auto* dawn = dynamic_cast<dawn_detail::DawnRenderer3D*>(&renderer);
 	return dawn != nullptr && dawn->loadColorLooks(manifestPath);
+}
+
+void dawnSetHostColorLook(IRenderer3D& renderer, int number)
+{
+	if (auto* dawn = dynamic_cast<dawn_detail::DawnRenderer3D*>(&renderer)) { dawn->setHostColorLook(number); }
 }
 
 void dawnSetColorFinishSeed(IRenderer3D& renderer, std::uint32_t frame)

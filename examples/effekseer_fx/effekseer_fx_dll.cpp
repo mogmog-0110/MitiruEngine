@@ -87,3 +87,4 @@ MITIRU_REFLECT_AUTO(EffekseerFx);
 
 MITIRU_ASSERT_NO_PADDING(EffekseerFx);
 MITIRU_GAME(EffekseerFx);
+MITIRU_RENDER_NEEDS("sky_atmosphere,clod,effekseer");

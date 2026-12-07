@@ -53,6 +53,14 @@ public:
 		m_dc.reset();
 	}
 
+	/// @brief 直流を除く高域通過の遮断周波数を替える (既定の 10 Hz のフィルターを、この周波数の物に置き換えて、最初のサンプルを 0 に合わせる)
+	/// @details 0 以下なら、従来のフィルターに戻す。
+	void setDcBlock(double cutoffHz)
+	{
+		m_dc = cutoffHz > 0.0 ? DcBlocker(m_rate, cutoffHz) : DcBlocker(m_rate);
+		m_dc.setPrimeOnFirstSample(cutoffHz > 0.0);
+	}
+
 	void write(std::uint32_t port, std::uint32_t reg, std::uint32_t value) override
 	{
 		static_cast<void>(port);

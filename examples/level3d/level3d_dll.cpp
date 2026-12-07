@@ -144,3 +144,4 @@ struct Level3D
 // 実行:  mitiru_host.exe level3d/level3d.dll   (--watch-assets level3d/assets を付けると書き出し直しを読む)
 MITIRU_ASSERT_NO_PADDING(Level3D);
 MITIRU_GAME(Level3D);
+MITIRU_RENDER_NEEDS("sky_atmosphere,clod");

@@ -20,6 +20,7 @@
 #include <mitiru/debug/WarnOnce.hpp>
 #include <mitiru/render/ColorFinishMath.hpp>
 #include <mitiru/render/ImageLoader.hpp>
+#include <mitiru/render/PaletteFinishLoad.hpp>
 
 namespace mitiru::render
 {
@@ -36,6 +37,7 @@ struct ColorLookSpec
 	float vignetteRadius = 0.5f;
 	float grainStrength = 0.0f;
 	int grainCell = 1;
+	PaletteFinishCb palette{};       ///< count 0 = palette なし。宣言の "palette" から作る
 };
 
 /// 幅 N*N・高さ N の RGBA8 に並べた LUT
@@ -135,6 +137,7 @@ namespace detail
 				s.grainStrength = detail::numberOr(j["grain"], "strength", 0.0f, 0.0f, 0.25f);
 				s.grainCell = static_cast<int>(detail::numberOr(j["grain"], "cell", 1.0f, 1.0f, 16.0f));
 			}
+			s.palette = parsePaletteFinish(j, baseDir, source);
 		}
 		out.push_back(std::move(s));
 	}

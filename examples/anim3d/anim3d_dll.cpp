@@ -136,3 +136,4 @@ MITIRU_INSPECT_ASSETS(inspectAssets);
 MITIRU_REFLECT(Anim3D, px, pz, yawDeg, speed, t, camX, camZ, graph);
 MITIRU_ASSERT_NO_PADDING(Anim3D);
 MITIRU_GAME(Anim3D);
+MITIRU_RENDER_NEEDS("sky_atmosphere");

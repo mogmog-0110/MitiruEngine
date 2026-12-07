@@ -227,7 +227,11 @@ MITIRU_INLINE void mitiru::Engine::create3DRenderer(int screenWidth, int screenH
 		m_device.get(), screenWidth, screenHeight, winW, winH,
 		m_config.antiAliasing3D, m_config.motionBlur3D, needs.needs.declaredMode ? &needs.needs : nullptr);
 	setQualityCaps(m_config.qualityCaps);
-	if (m_renderer3D) { (void)render::declareColorLooks3D(*m_renderer3D, m_config.colorLooks3D.c_str()); }
+	if (m_renderer3D)
+	{
+		(void)render::declareColorLooks3D(*m_renderer3D, m_config.colorLooks3D.c_str());
+		render::setHostColorLook3D(*m_renderer3D, m_config.colorLook3D);
+	}
 #ifdef _WIN32
 	if (auto* dx12 = dynamic_cast<render::Renderer3D_DX12*>(m_renderer3D.get()))
 	{

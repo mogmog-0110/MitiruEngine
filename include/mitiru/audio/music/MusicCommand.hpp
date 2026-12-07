@@ -19,6 +19,8 @@ class IStemReader
 public:
 	virtual ~IStemReader() = default;
 	virtual std::uint64_t read(float* out, std::uint64_t frames) = 0;
+	/// @brief 開いた直後 (頭) の読み手を frame へ進める。途中へ飛べない読み手は false を返し、頭のまま残る
+	virtual bool seek(std::uint64_t frame) { return frame == 0; }
 };
 
 enum class MusicCommandKind : std::uint8_t
@@ -42,6 +44,7 @@ struct MusicCommand
 {
 	std::int64_t     at = 0;
 	std::int64_t     length = 0;
+	std::int64_t     offset = 0;    ///< StartInstance: 音源をこのフレームから読む。読み手を渡す側 (MiniaudioMusicPlayer::attach) が seek する
 	std::uint32_t    instance = 0;
 	std::int16_t     segment = -1;  ///< StartInstance: 区間の番号 (スティンガーなら -1)
 	std::int16_t     stinger = -1;  ///< StartInstance: スティンガーの番号 (区間なら -1)

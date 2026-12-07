@@ -114,3 +114,4 @@ MITIRU_REFLECT_AUTO(NavmeshChapter);
 
 MITIRU_ASSERT_NO_PADDING(NavmeshChapter);
 MITIRU_GAME(NavmeshChapter);
+MITIRU_RENDER_NEEDS("sky_atmosphere,clod");

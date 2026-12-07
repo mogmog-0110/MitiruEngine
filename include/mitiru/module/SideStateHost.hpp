@@ -45,7 +45,24 @@ public:
 		return problems;
 	}
 
-	void unbind() noexcept { m_count = 0; }
+	void unbind() noexcept
+	{
+		m_count = 0;
+		m_partsFn = nullptr;
+	}
+
+	/// @brief チャンネルの部品ごとの hash を引く関数 (DLL の mitiru_module_side_state_parts)。無ければ nullptr (ADR 0165)
+	void setPartsFn(ModuleSideStatePartsFn fn) noexcept { m_partsFn = fn; }
+
+	/// @brief 名前が name のチャンネルの、今の部品ごとの hash。部品を出せない (関数が無い・チャンネルが無い・チャンネルの物が持たない) ときは空
+	[[nodiscard]] std::vector<SideStatePart> partsOf(std::string_view name)
+	{
+		std::vector<SideStatePart> out;
+		const std::int32_t i = find(name);
+		if (i < 0) { return out; }
+		readParts(m_channels[i], out);
+		return out;
+	}
 
 	[[nodiscard]] bool          empty() const noexcept { return m_count == 0; }
 	[[nodiscard]] std::int32_t  count() const noexcept { return m_count; }
@@ -65,15 +82,16 @@ public:
 	/// @return 全窓口を保存できたら true。false のとき error に窓口名と理由。
 	/// @param deferHash true で bytes を持つ窓口の hash を計算しない (自前の hash を持つ窓口は計算する)。毎フレームの
 	///        リングの記録用で、巻き戻しは hash を読まない。読む側は SideImageItem::hash() を使う。
+	/// @param withParts true で、部品の hash を出せるチャンネルには部品ごとの hash も付ける (kSideEntryHasParts)。--record-side-parts 用
 	bool capture(const void* memory, bool withBytes, std::vector<std::uint8_t>& out, std::string* error,
-	             bool deferHash = false)
+	             bool deferHash = false, bool withParts = false)
 	{
 		out.resize(sizeof(observe::SideImageHeader));
 		const observe::SideImageHeader h{observe::kSideImageMagic, static_cast<std::uint32_t>(m_count)};
 		std::memcpy(out.data(), &h, sizeof(h));
 		for (std::int32_t i = 0; i < m_count; ++i)
 		{
-			if (!captureOne(i, memory, withBytes, deferHash, out, error)) { return false; }
+			if (!captureOne(i, memory, withBytes, deferHash, withParts, out, error)) { return false; }
 		}
 		return true;
 	}
@@ -138,8 +156,37 @@ private:
 		return false;
 	}
 
-	bool captureOne(std::int32_t i, const void* memory, bool withBytes, bool deferHash, std::vector<std::uint8_t>& out,
-	                std::string* error)
+	void readParts(const SideStateChannel& c, std::vector<SideStatePart>& out)
+	{
+		out.clear();
+		if (m_partsFn == nullptr || c.ctx == nullptr) { return; }
+		out.resize(static_cast<std::size_t>(kMaxSideStateParts));
+		const std::int32_t total = m_partsFn(c.ctx, out.data(), kMaxSideStateParts);
+		// 上限を超える数を返すチャンネルは、途中までしか見えないので部品で絞らない (半端な hash の列は食い違いを見誤る)
+		out.resize(total > 0 && total <= kMaxSideStateParts ? static_cast<std::size_t>(total) : 0u);
+	}
+
+	void appendParts(const SideStateChannel& c, std::vector<std::uint8_t>& out, std::uint32_t& flags)
+	{
+		readParts(c, m_partsScratch);
+		if (m_partsScratch.empty()) { return; }
+		const auto count = static_cast<std::uint32_t>(m_partsScratch.size());
+		const std::size_t at = out.size();
+		out.resize(at + sizeof(count) + m_partsScratch.size() * observe::kSideImagePartBytes);
+		std::memcpy(out.data() + at, &count, sizeof(count));
+		std::uint8_t* dst = out.data() + at + sizeof(count);
+		for (const SideStatePart& part : m_partsScratch)
+		{
+			const std::uint64_t nameHash = observe::fnv1a64(part.name, ::strnlen(part.name, sizeof(part.name)));
+			std::memcpy(dst, &nameHash, sizeof(nameHash));
+			std::memcpy(dst + sizeof(nameHash), &part.hash, sizeof(part.hash));
+			dst += observe::kSideImagePartBytes;
+		}
+		flags |= observe::kSideEntryHasParts;
+	}
+
+	bool captureOne(std::int32_t i, const void* memory, bool withBytes, bool deferHash, bool withParts,
+	                std::vector<std::uint8_t>& out, std::string* error)
 	{
 		const SideStateChannel& c = m_channels[i];
 		const std::size_t entryAt = out.size();
@@ -175,6 +222,7 @@ private:
 			                             : observe::fnv1a64(out.data() + bytesAt, static_cast<std::size_t>(need));
 		}
 		out.resize(withBytes ? bytesAt + static_cast<std::size_t>(need) : bytesAt);
+		if (withParts) { appendParts(c, out, e.flags); }
 		std::memcpy(out.data() + entryAt, &e, sizeof(e));
 		return true;
 	}
@@ -182,6 +230,8 @@ private:
 	SideStateChannel m_channels[kMaxSideStateChannels]{};
 	std::int32_t     m_count = 0;
 	std::array<std::uint64_t, kMaxSideStateChannels> m_capHint{};
+	ModuleSideStatePartsFn m_partsFn = nullptr;
+	std::vector<SideStatePart> m_partsScratch;
 };
 
 }  // namespace mitiru::module

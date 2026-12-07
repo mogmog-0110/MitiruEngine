@@ -1,0 +1,26 @@
+; ダブリングの例。double= は、そのトラックの複製を作る。左から 遅れ (ミリ秒)、デチューン (セント)、音量 (dB)、定位 (-100 が左、100 が右)、
+; 複製の低域を切る周波数 (Hz)。複製は元のトラックと同じ演奏で、チャンネルを 1 つ使う。ModernSongScript で読む
+#tempo 108
+#limiter ceiling=-1 release=90
+#tail 2.0
+#group bass gain=-2
+#group lead gain=-3
+#group pad gain=-6
+#duck target=bass,pad by=kick depth=-6 attack=4 release=160
+
+#track kick chip=drums drum=kick group=drums
+O4 L4 [CCCC]8
+
+#track hat chip=drums drum=hat group=drums
+O4 L8 [RC]32
+
+; ベースの複製は、低域を 150 Hz 以下で切る。切らないと、モノラルで聞いたときに基音が打ち消し合って痩せる
+#track bass chip=synth voice=sub-bass group=bass double=12,7,-8,50,150
+O2 L8 [C C >C< C C >C< C C]4 [A- A- >A-< A- A- >A-< A- A-]4
+
+; リードは 18 ミリ秒遅れた複製を、反対側に振る。揺れも足すと、2 つの声が別々に揺れる
+#track lead chip=synth voice=square-lead group=lead send=reverb:25 double=18,-9,-7,-70 humanize=time:5,vel:10
+O5 L4 [G E- G B-]4 [A- E- A- >C<]4
+
+#track pad chip=synth voice=pad group=pad double=24,12,-6,80
+O4 L1 'CE-G' 'CE-G' 'A-CE-' 'A-CE-' 'E-GB-' 'E-GB-' 'B-DF' 'B-DF'

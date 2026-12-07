@@ -75,9 +75,10 @@ public:
 	/// @brief 曲のテキスト全体を検査する
 	/// @param songText #track の行と MML、# の指示、#let と #macro を含むテキスト (ChipSong、ModernSongScript と同じ形)
 	/// @return 行と列つきの報告 (Error は書いたとおりに鳴らない物、Warning は鳴るが意図と違うかもしれない物)
-	[[nodiscard]] static SongValidation validateSong(std::string_view songText)
+	/// @param songDirectory #tuning の scl= と kbm= の相対パスを、作業ディレクトリのあとに探す、曲のファイルの置き場
+	[[nodiscard]] static SongValidation validateSong(std::string_view songText, std::string_view songDirectory = {})
 	{
-		return SongLint::check(songText);
+		return SongLint::check(songText, songDirectory);
 	}
 
 	/// @brief 1トラックのMMLの推定再生時間を計算する
@@ -86,8 +87,9 @@ public:
 	[[nodiscard]] static float estimateDuration(std::string_view mml)
 	{
 		auto cmds = MmlParser::parse(mml);
-		int tempo = 120;
+		float tempo = 120.0f;
 		int defaultLength = 4;
+		bool defaultDotted = false;
 		float totalTime = 0.0f;
 
 		for (const auto& cmd : cmds)
@@ -95,18 +97,23 @@ public:
 			switch (cmd.type)
 			{
 			case CommandType::Tempo:
-				tempo = std::max(1, cmd.value);
+				// T>150:4 のように起点を書かないものは、直前のテンポのまま (ランプの途中は見積もらない)
+				if (cmd.extra >= 0)
+				{
+					tempo = std::max(1.0f, static_cast<float>(cmd.value) + static_cast<float>(cmd.extra) * 1.0e-6f);
+				}
 				break;
 			case CommandType::Length:
 				defaultLength = std::max(1, cmd.value);
+				defaultDotted = cmd.dotted;
 				break;
 			case CommandType::Note:
 			case CommandType::Rest:
 			{
 				int len = (cmd.duration > 0) ? cmd.duration : defaultLength;
-				float dur = (4.0f * 60.0f / static_cast<float>(tempo))
+				float dur = (4.0f * 60.0f / tempo)
 					/ static_cast<float>(len);
-				if (cmd.dotted) dur *= 1.5f;
+				if (cmd.dotted || (cmd.duration <= 0 && defaultDotted)) dur *= 1.5f;
 				totalTime += dur;
 				break;
 			}

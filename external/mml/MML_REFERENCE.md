@@ -9,13 +9,15 @@ C- — 半音下（フラット）
 R — 休符
 
 ### 音長
-数字で指定: 1=全音符, 2=二分, 4=四分, 8=八分, 16=十六分, 32=三十二分
-. — 付点（1.5倍）
+数字で指定: 1=全音符, 2=二分, 4=四分, 8=八分, 16=十六分, 32=三十二分。全音符 192 tick を割り切る数なら書ける: 3, 6, 12, 24, 48 は 3 連符 (C12 = 八分の 3 連符 = 16 tick)、64, 96, 192 は 3, 2, 1 tick。5 連符や 7 連符 (5, 7, 9, ...) は整数 tick にならないので書けない
+. — 付点（1.5倍）。L2. のように L にも付く (音長を書かない音符に付く)。.. は 7/4 倍で、`#dots 2` を書いた曲だけ数える
 & — タイ（同じ音を接続）
 ~ — スラー/レガート（異なる音をkey-offなしで接続）
 
 ### 制御コマンド
-T120 — テンポ (BPM)
+T120 — テンポ (BPM)。T120.5 (小数)、T120>150:4 (4 拍かけて 120 から 150 へ)、T>150:4 (直前のテンポから)、T90>150:60s (60 秒かけて)
+M7/8 — 拍子 (1 小節 = 168 tick)。小節の表 (ModernSongStream::barTable) のマーカー。M5,30 (ビブラート) とは `数/数` の形で区別する
+Xrate=1.0143 — このトラックだけ 1.43% 速く進む (synth、sampler、drums)
 O4 — オクターブ (1-8, 中央C=O4C)
 L8 — デフォルト音長
 V12 — トラック音量 (0-15)
@@ -27,6 +29,8 @@ Q7 — ゲートタイム (1-8, 8=レガート)
 
 ### 拡張コマンド
 @FM0-@FM11 — FM音色プリセット選択
+@名前 — #fmvoice で定義した FM 音色 (OPNA、OPM、OPL。MML_MODERN.md の「FM 音色を書く」)
+N69 / N69,8 / N69,8. — 鍵の番号で書く音符 (オクターブの指定は無視。#tuning の度数に直接当てる。MML_MODERN.md の「微分音」)
 @SSG — SSG矩形波モード
 @RHYTHM — リズムモード
 W25 — デューティ比 (12/25/50/75)
@@ -35,9 +39,10 @@ M5,8 — ビブラート (速度Hz, 深さセント)
 M5,8,100 — ビブラート+遅延 (ms)
 Y6,3 — トレモロ (速度Hz, 深さ)
 _ — ポルタメント（次の音へスライド）
+  synth のトラックでは `Xglide=ミリ秒` を書いたときだけ、`&`、`~`、`_` が音程を動かすレガートになる (MML_MODERN.md の「synth の表現」)
 {CD}E — 装飾音（C→Dを素早く経過してEへ）
 (CDE) — クレッシェンド
-SE9,500 — SSGハードウェアエンベロープ
+SE9,500 — SSGハードウェアエンベロープ (音が変わるのは AY-3-8910 / YM2149 のトラックだけ。FM、OPM、OPL、synth、sampler などのトラックに書いても、エラーも警告も出ず、音は変わらない。OPM のフィードバックを発音ごとに変える指定ではなく、音色の切り替えは `@名前` で書く。既知の未修正: OPNA の SSG でも、エンベロープのレジスタを書いたあとの発音が音量のレジスタを書き直すので、今は音が変わらない。OpnaSequencer の addSsgTrack も同じ)
 
 ### リズムモード音符
 B=バスドラム S=スネア H=ハイハット T=タム Y=シンバル I=リムショット R=休符
@@ -256,13 +261,17 @@ One text form covers every chip. The MML after a `#track` line is ordinary MML, 
 
 ```
 #track [name] chip=<chip> [voice=<name|number>] [ch=<channel>] [pan=left|center|right] [vol=0-15]
-              [group=<group>] [drum=<kind>] [part=fm|ssg|rhythm] [rhythm] [noswing]
+              [group=<group>] [drum=<kind>] [part=fm|ssg|rhythm] [rhythm] [noswing] [mods=on|off]
+              [send=reverb:30,delay:10] [humanize=time:6,vel:10,bias:15] [double=12,7,-6,60,150]
+              [tuning=on|off] [dcblock=<Hz>]
 ```
 
 - `name` is the one word right after `#track` (used by `#duck by=`). Without it the track is `track1`, `track2`, ... Any other bare word is an error, except the flags `rhythm` and `noswing`.
 - `chip` omitted means `opna` (FM). `opna-ssg` is `chip=opna part=ssg`, `opna-rhythm` is `chip=opna rhythm`.
 - `pan=` and `vol=` are the same as writing `P` and `V` at the start of the MML. `ch=` is the driver channel; without it the chip's melodic channels are used in declaration order.
 - Text without any `#track` line is one OPNA FM track (sample-identical to `OpnaSequencer::addFmTrack(mml, 0)` rendered with `renderStereo()`). When the text has a `#track` line, MML before the first one is an error.
+- `tuning=off` keeps the song's `#tuning` off this track. `dcblock=<Hz>` (0.5-50, `chip=nes` only) replaces the NES chip's DC blocker with one at that cutoff, primed to the first sample. `voice=` also takes a name defined by `#fmvoice` (OPNA, OPM and OPL tracks).
+- Inside a `#part` (see `#variant`), a `#track name` line with no attributes continues the track of the same name from the first part.
 - A line starting with `;` is a comment. Every other line starting with `#` is a directive (below). Bad lines are reported as `N 行目: ...`.
 
 | chip | channels (auto order) | voice |
@@ -276,31 +285,58 @@ One text form covers every chip. The MML after a `#track` line is ordinary MML, 
 | sn76489 (psg, sn) | tone 0-2; noise only by `ch=noise` | noise only: white, periodic |
 | ay8910 (ay, ym2149) | 0-2 (also `ch=a`..`c`) | tone, noise, both |
 | nes (apu, 2a03) | pulse1, pulse2, triangle; noise only by `ch=noise` | pulse: duty50, duty25, duty12, duty75; noise: long, short |
-| synth | 0-15 | 0-9 or saw-bass, square-lead, supersaw, pad, pluck, sub-bass, tri-lead, wobble, riser, acid (extended MML: `@n`, `X`, chords, `Q`) |
+| gb (gameboy, dmg) | pulse1, pulse2, wave (auto order 0-2); noise only by `ch=noise` | pulse: duty50, duty25, duty12, duty75; wave: triangle, saw, square, pulse25, sine, organ; noise: long, short |
+| scc (k051649) | 0-4 | sine, triangle, saw, square, pulse25, pulse12, organ, bass, brass, reed |
+| sid (6581), sid8580 (8580) | 0-2 | pulse, pulse25, saw, triangle, noise, bass, pad, lead, pluck, brass |
+| synth | 0-15 | 0-15 or saw-bass, square-lead, supersaw, pad, pluck, sub-bass, tri-lead, wobble, riser, acid, wt-pad, wt-bass, wt-lead, wt-pluck, wt-organ, wt-sweep (extended MML: `@n`, `X`, chords, `Q`; 10-15 are the wavetable voices) |
 | drums | `drum=kick snare hat tom cymbal rim clap openhat` (one kind per track), `drum=kit` or no `drum=` (GM key map), `rhythm` (B S H F Y I) | none |
-| sampler (sample, sf2) | 0-15 except 9; `drum=kit` or `percussion=on` is the GM percussion channel 9 | GM program 0-127 |
+| sampler (sample, sf2) | 0-15 except 9; `drum=kit` or `percussion=on` is the GM percussion channel 9 | GM program 0-127 (`mods=on` turns on the SF2 modulators and LFOs) |
 
 `group=` puts the track on a bus; only `ModernSongScript` mixes groups. A chip that runs out of channels is an error, not a spill onto another channel.
 
 Directives read by `ModernSongScript` (`ChipSong` leaves them in `ignored`; other readers get them in `unknownDirectives`):
 
 ```
-#tempo 124                               starting tempo (MML T goes on top)
+#tempo 124                               starting tempo (MML T goes on top); decimals are fine (#tempo 159.9744)
+#meter 7/8*2 5/4*1 3/4                   bar lengths: two 7/8 bars, one 5/4 bar, then 3/4 for the rest; M7/8 inside MML marks the same thing (see MML_MODERN.md, "時間の扱い")
+#dots 2                                  count two dots (C4.. = 7/4); without it the second dot is ignored, as before
+#fmvoice name=brass chip=opm algo=4 fb=5 op1=tl:20,ar:31,... op2=... op3=... op4=...   FM voice written as text; call it with voice=brass or @brass (MML_MODERN.md)
+#tuning 0 9/8 5/4 11/8 3/2 13/8 7/4 2/1 tonic=69   microtonal scale (cent table, edo=N, scl=/kbm=); notes become degrees; N69 writes a key number
+#variant seed=5 count=6 first=intro last=outro repeat=off    with #part name [weight=N] [next=a,b]: parts chosen in a seeded order and joined
 #swing 0.54 grid=8                       share of the beat taken by the downbeat (0.5 = none, 0.667 = triplet feel); grid 4, 8, 16
 #limiter ceiling=-1 release=90           master limiter; #limiter off
 #master gain=-1 width=1.15               master gain (dB) and stereo width
-#tail 2.0                                seconds rendered after the last event
-#loop 2    #dither on    #rate 48000
+#tail 2.0                                seconds rendered after the last event (with #loop 2 or more, after the last pass, trailing rests included)
+#loop 2    #dither on    #rate 48000     #loop N plays the song N times; see "`#loop` の周期" below
 #sf2 path/to/file.sf2                    SF2 for sampler tracks (API: ModernSong::setSoundFont)
 #group bass gain=-2                      group (bus) gain in dB
 #duck target=bass,pad by=kick depth=-9 attack=3 release=170
 #duck target=pad by=drums mode=signal threshold=-34 ratio=10 lowpass=160
+#group bass hpf=30 drive=6 width=0.8     group high-pass (Hz), tanh saturation (dB, 4x oversampled), stereo width
+#group tape sat=tape drive=8 os=2 wow=12 flutter=4 wander=3 bits=8 srate=11025 revsend=30 revtime=1.2
+                                         saturation type (tanh tape tube hard fold) and oversampling (1 2 4), tape wobble (cents; wowrate= flutterrate= wanderrate= in Hz), bit crusher (bits 1-16 may be fractional, srate in Hz, crushdither=on), reverse reverb (revsend %, revtime s, revdamp 0-1)
+#master monolow=120 drive=2              mono below 120 Hz (side channel only); master saturation (dB)
+#eq low=2 mid=-1 high=1.5                master 3-band EQ (lowfreq=120 midfreq=1000 midq=0.8 highfreq=6000); #eq off
+#compressor threshold=-18 ratio=2 attack=30 release=auto   master bus compressor before the limiter; release=auto is half a beat at the first tempo; #compressor off
+#reverb type=hall predelay=25 hpf=120 wet=0.28 width=1     stereo return for send=reverb (type room, hall, plate); #reverb off
+#reverb name=hall2 type=conv preset=hall rt60=2.4 predelay=20 hpf=160 lpf=9000 duck=-6   named reverb, chosen with send=hall2:35; conv = impulse-response convolution (ir=path.wav or preset=hall|plate|room|spring|box)
+#group drums send=room1:22               send of every track in the group (a track's own send= of the same name wins)
+#delay beats=0.75 feedback=0.4 damp=0.3 hpf=120 pingpong=on   stereo return for send=delay (time= in ms, or beats=)
+#humanize time=6 vel=10 seed=1           jitter note times (+-ms) and loudness (+-%) of synth, sampler and drums tracks; #humanize off
 ```
+
+The mix-stage directives (#reverb, #delay, #eq, #compressor, #master monolow=/drive=, #group hpf=/drive=/width=/sat=/os=/wow=/flutter=/wander=/bits=/srate=/revsend=) take effect only when written; a song without them renders the same bits as before. Order: group gain, ducking, group hpf/drive/width, sends, master gain and width, monolow, EQ, saturation, bus compressor, limiter, dither. Ranges, defaults and measured numbers are in MML_MODERN.md ("ミックス段の処理"); examples are `examples/stereo_space.mml` and `examples/mix_chain.mml`.
+
+`humanize=` on a `#track` line sets the jitter of that track on top of `#humanize`: `time:<ms>` (0-100), `vel:<%>` (0-100), `bias:<ms>` (-200 to 200, a fixed delay; negative plays early), or `off` (the song-wide jitter does not reach the track; `bias` still does). Only `chip=synth`, `chip=sampler` and `chip=drums` tracks are moved; the chips (opna, opm, nes, ...) keep their exact grid on purpose, and SongLint warns when `humanize=` is on one. The jitter is a pure function of (`seed`, track, tick, first note) and the same song renders the same PCM every time. A song without `#humanize` and `humanize=` (or with all of them at 0) renders exactly as before. See MML_MODERN.md "人間らしい演奏".
+
+`double=<delay ms>,<detune cents>,<gain dB>,<pan -100..100>[,<low cut Hz>]` makes a copy of the track right after it (`chip=synth` and melodic `chip=sampler` only; it takes one more channel, and running out of channels is an error that says so). The copy plays the same events delayed by sample-accurate time, detuned, quieter and panned to its own place (the pan commands in the MML are dropped for the copy). `double=on` is `12,7,-6,60,0`. Doubling a bass without a low cut thins it out in mono, because the delayed copy cancels the low notes: write the fifth field (`double=12,7,-8,50,150`), which high-passes the copy only. SongLint warns about a doubled track with notes below O3 C and no low cut. The copy is not a duck trigger. A song without `double=` renders exactly as before. See MML_MODERN.md "ダブリング".
+
+`Xvary=<%>` in the MML of a synth, drums or sampler track (0-100) changes each repeated note a little: synth gets a per-note pitch offset (+-10 cents) and a slow pitch and cutoff drift, drums get pitch, decay, brightness and attack, a sampler picks interchangeable zones (same key range, velocity range, pan and exclusive class) in turn and moves pitch (+-8 cents) and start position (up to 2 ms). Stereo pairs and layered zones are never rotated, so nothing drops out. `Xvary=0` or no `Xvary` renders exactly as before. See MML_MODERN.md "繰り返す音のばらつき".
 
 Which reader to use:
 
 - `ModernSongScript::parse(text, soundFont)` reads the whole text and plays every chip in groups with the mix features (stems, ducking, limiter). It is the general entry point; classic chips are mixed at their native gain, so balance them with `vol=` and `#group gain=`.
-- `ChipSong::build(text)` plays the classic chips (opna, opm, opl, sn76489, ay8910, nes) on one `MultiChipSequencer` with the fixed master (0.8 gain, soft clip). A `synth`, `drums` or `sampler` track is an error there, and every directive is left in `ignored`.
+- `ChipSong::build(text)` plays the classic chips (opna, opm, opl, sn76489, ay8910, nes, gb, scc, sid) on one `MultiChipSequencer` with the fixed master (0.8 gain, soft clip). A `synth`, `drums` or `sampler` track is an error there, and every directive is left in `ignored`.
 
 Both readers share `SongText::parse`, so the same line gives the same track in either.
 
@@ -315,6 +351,71 @@ O4 V9 L16 [CRRR]16
 #track kick chip=drums drum=kick group=drums
 O4 L4 [CCCC]4
 ```
+
+### Game Boy, SCC and SID
+
+Three more chips, written from the public register descriptions (no third-party source; see `THIRD_PARTY_NOTICES`, section 4). Timbre is chosen only by `voice=` (the MML `@n` and `X` commands are dropped on these chips, as on the other classic chips).
+
+- `gb`: Game Boy APU. Pulse 1 and 2 have 16 volume steps; the wave channel has four (V10-15 = 100%, V5-9 = 50%, V1-4 = 25%, V0 = mute) because the chip has only those. Pan works per voice (left, center, right). The wave channel plays 4-bit x 32 points. Noise `short` is the 7-bit mode (metallic). Pitch comes from an 11-bit divider, so high notes are off the 12-tone scale (see `GbApuDriver.hpp`).
+- `scc`: Konami SCC+ layout, five voices with their own 8-bit x 32 waveform each. Volume is linear 0-15 and can change while a note sounds. Mono (`pan=` does nothing). Pitch comes from a 12-bit period, so high notes drift from the 12-tone scale. From C++, `SccDriver::setWaveform(channel, array)` replaces a waveform.
+- `sid` (6581) and `sid8580` (8580): three voices with the voice's waveform, pulse width and ADSR in the `voice=` preset. `bass` and `brass` go through the low-pass filter; the filter is shared by the three voices, so the preset selected last decides its cutoff. The real chip has no per-voice volume, so `V` and `vol=` set an extension register of this emulator (the master volume stays at 15). A note off lowers the gate, so the preset's release time is left sounding (pluck and noise are short, pad is long). Mono. The 6581 and 8580 differ only in the filter-cutoff curve. Waveform combinations are approximated by AND. From C++, `SidDriver::setParam` changes pulse width, cutoff, resonance, filter mode, ring modulation and sync.
+
+Examples: `examples/chips_gameboy.mml`, `chips_scc.mml`, `chips_sid.mml` (read by both `ChipSong` and `ModernSongScript`; `ChipSong` ignores `#tempo`, so it plays them at T120) and `chips_modern_mix.mml` (SCC, SID and Game Boy with the synth pad and drums, ducking and sends; `ModernSongScript` only).
+
+### Wavetable synth (`chip=synth`)
+
+A `synth` voice can read a wavetable instead of a saw, square, triangle, sine or noise. `Xwave=wt` (or `Xwave2=wt`, or a voice 10-15) makes the oscillator play a table: 24 frames of one-cycle waveforms, read at a position between 0 and 100% that crossfades neighbouring frames. Each frame is generated from a harmonic formula (no external data, no random numbers except a fixed seed), peak-normalised to 1, and kept in ten band-limited copies (the harmonic limit halves per copy; the copy is chosen from the note's pitch, so high notes do not alias). Reads are 4-point cubic.
+
+| X parameter | range | meaning |
+|---|---|---|
+| `table` | `basic` `vowel` `pwm` `organ` `digital` `fold` (or 0-5) | which built-in table the wavetable oscillator reads (applied at note on) |
+| `wtpos` | 0-100 (%) | position in the table |
+| `wtlfo` | -100-100 (%) | how far the synth LFO (`lfor`, `lfowave`, `lfodelay`) moves the position |
+| `wtenv` | -100-100 (%) | how far the filter envelope (`fatk` `fdec` `fsus` `frel`) moves the position. It acts on the position only; the cutoff moves with `fenv` |
+| `wtvel` | -100-100 (%) | how far the note's velocity (`V` 0-15 divided by 15) moves the position |
+
+The position is `wtpos + wtvel * velocity + wtlfo * LFO + wtenv * envelope`, clamped to 0-100%. The LFO part is interpolated sample by sample, so there is no zipper noise. Tables: `basic` sine, triangle, square, saw; `vowel` the formants of a e i o u placed for a 110 Hz fundamental (they move with pitch, as in any single-cycle table); `pwm` pulse width 50% down to 5%; `organ` drawbar mixes (flute, full, reed, bright); `digital` four fixed-seed random partial sets; `fold` a sine wavefolder that adds harmonics toward the end.
+
+Voices: 10 `wt-pad` (vowel table moved by the LFO), 11 `wt-bass` (fold closing with the envelope), 12 `wt-lead` (basic; a harder note is brighter), 13 `wt-pluck` (digital; bright only at the start), 14 `wt-organ` (organ; slow drift), 15 `wt-sweep` (pwm strings). Voices 0-9, the existing parameters and every recorded hash are unchanged. Two out-of-range inputs used to be clamped and now select the new feature: `@10` to `@15` (and `voice=10` to `15`) were the same as `@9` (acid), and `Xwave=5` was clamped to 4 (noise). From C++, `SynthPatch::wave1 = SynthPatch::Wave::Wavetable` with `table` and `wtPos`, or `SynthPatch::customTable` (`WavetableBank::fromFrames`, frames of a power-of-two length) for your own tables.
+
+Example: `examples/wavetable_motion.mml` (`ModernSongScript`).
+
+### SF2 modulators and LFOs (`mods=on`)
+
+`Sf2File` reads `imod` and `pmod`, the vibrato and modulation LFO generators and the filter generators into each zone. They are used only when the sampler track says `mods=on` (or the MML has `Xmods=on`); without it the sampler plays exactly as before, bit for bit (`modern_hashes.txt` and the real-SF2 checks did not change). `ModernSong::TrackSpec::samplerMods` is the same switch for the API.
+
+What `mods=on` applies, per zone:
+
+- The SF2 2.01 default modulators: velocity to initial attenuation (960 cB, concave, negative), pitch wheel to pitch (12700 cents times the sensitivity, 2 semitones by default, so +-198 cents), and mod wheel (CC1) to vibrato depth (50 cents). CC7, CC10 and CC11 are left to the channel volume and pan (`V`, `vol=`, `P`, `pan=`) that the sampler already has. The default velocity to filter modulator is not applied.
+- Modulators written in the file, from both the instrument and the preset. A modulator with the same source, destination and amount source as an earlier one replaces it at instrument level (a font disables a default by giving it amount 0) and adds its amount at preset level. Sources: no controller (value 1, a constant), note-on velocity, key number, channel pressure (always 0), pitch wheel, pitch wheel sensitivity, any CC; curves linear, concave, convex, switch; unipolar or bipolar; positive or negative; transforms linear and absolute value. Links to other modulators are skipped.
+- Destinations: initial attenuation, filter cutoff and Q, pan, coarse and fine tune, vibrato LFO to pitch, modulation LFO to pitch, filter cutoff and volume. Other destinations (reverb and chorus sends, envelope times, sample start) are ignored.
+- The LFOs (triangle, from 0 after the delay, `freqVibLFO` and `freqModLFO` in absolute cents with 0 = 8.176 Hz).
+- Velocity is the note's velocity, which comes from `V` (0-15 mapped to 1-127). Because `V` also sets the channel volume, a quiet note gets both. Attenuation from a modulator is applied at its full SF2 value (the 0.4 scale that `initialAttenuation` gets is not applied to modulators).
+
+Controllers are MML parameters (smoothed with a 4 ms time constant while a note sounds):
+
+| X parameter | range | meaning |
+|---|---|---|
+| `mods` | `off` `on` | the same switch as `mods=on` on the `#track` line |
+| `bend` | -8192-8191 | pitch wheel (0 is the centre; ramps work: `Xbend=0>8191/2`) |
+| `bendrange` | 0-24 | pitch wheel sensitivity in semitones (default 2) |
+| `cc0` ... `cc127` | 0-127 | MIDI CC. `Xcc1` is the mod wheel, `Xcc74` the usual brightness, `Xcc64` a sustain-style switch for modulators that use it |
+
+Without `mods=on`, `bend` and `cc*` are accepted and have no effect. `mods=on` is allowed only on `chip=sampler`, and not on a `rhythm` track. The percussion channel (9) is shared: with `drum=kit` or `percussion=on`, one track's `mods=on` turns the modulators on for every percussion track of the same group, and `Xbend` and `Xcc*` reach all of them. Real data check (GeneralUser GS, `MITIRU_MML_TEST_SF2`): that font carries its own velocity to attenuation (800 cB), velocity to filter cutoff and velocity to envelope-time modulators on every zone of the presets checked, so `mods=on` makes soft notes darker as well as quieter there.
+
+Example: `examples/sampler_mods.mml` (`ModernSongScript::parse(text, soundFont)`).
+
+### Sampler: 24 bit, SF3, SFZ, pedal, envelope, cutoff
+
+Everything below is opt-in: a song that writes none of it renders bit for bit as before (`modern_hashes.txt`, `BaselineHashes.hpp` and `ChipHashes.hpp` rows are unchanged; new rows are appended).
+
+- **24 bit SF2**: when `sdta` has an `sm24` chunk at least as long as `smpl`, `Sf2File` joins it with the 16 bit samples and keeps 24 bit in `float` (no rounding). Without `sm24`, samples are read as 16 bit as before.
+- **SF3** (Ogg Vorbis samples): a `shdr` sample whose type has bit 0x10 is decoded to 16 bit at load time (stb_vorbis v1.25, public domain or MIT, built as the static library `stb_vorbis`; see `THIRD_PARTY_NOTICES` 5). Compressed `start`/`end` are byte offsets; loop points are relative to the start of the decoded sample. Uncompressed samples may be mixed in. The decoded size is limited (default 1 GiB, `Sf2File::setMaxDecodedBytes`); a broken stream or a size over the limit makes `loadFile` return false with a reason in `error()`.
+- **SFZ**: `#sfz [name=<name>] path=<file>` (`path=` last, to the end of the line) loads an SFZ; `#track ... chip=sampler sfz=<name>` plays it (not with `voice=` or `rhythm`; with `drum=kit` or `percussion=on` it plays on the percussion channel). API: `ModernSong::setSfz(name, shared_ptr<const SfzFile>)`, `TrackSpec::sfz`. Supported opcodes: `sample default_path offset end lokey hikey key lovel hivel pitch_keycenter pitch_keytrack tune transpose loop_mode (no_loop one_shot loop_continuous loop_sustain) loop_start loop_end ampeg_delay ampeg_attack ampeg_hold ampeg_decay ampeg_sustain ampeg_release cutoff resonance fil_type (lpf_1p lpf_2p) seq_length seq_position group off_by volume pan trigger (attack only)`, plus `#define` and `#include`. Samples are WAV (PCM 16/24/32 bit, float 32/64 bit, stereo averaged to mono) or OGG. Round robin counts, per region, the note-ons whose key and velocity match the region; the region plays when `count mod seq_length + 1 == seq_position` (the same rule as sfizz). `group=N` regions close sounding `off_by=N` regions in 6 ms. Unsupported opcodes are ignored and reported: `SfzFile::warnings()` and `ModernSongScript::ParseResult::warnings` ("N 行目 M 列: SFZ 'name': opcode 'lfo01_freq' ..."). Errors carry the line and column (`#sfz` without `path=`, a bad or duplicate name, an unreadable file, `sfz=` with no matching `#sfz`, `sfz=` on another chip or with `voice=`); `MmlValidator::validateSong` checks the `#sfz`/`sfz=` pairing without opening the files.
+- **Sampler X parameters** (same names as the synth; they apply from the next note, ramps work): `Xatk` (0-10000 ms), `Xdec` (0-10000 ms), `Xsus` (0-100 %) replace the SF2/SFZ amplitude envelope values; `Xrel` is unchanged (0 = the SF2 value); `Xcutoff` (20-20000 Hz, 20000 = off) and `Xres` (0-100) add a channel low-pass filter after the zone filter, and move sounding notes too (4 ms smoothing).
+- **Sustain pedal**: `Xpedal=on` / `Xpedal=off`. While the pedal is down a note off does not start the release; the voice is released when `Xpedal=off` arrives. It does not act on the percussion channel or on `loop_mode=one_shot` regions.
+- **Velocity to cutoff**: `Xvelcut=<cents>` (0-4800). A note with velocity `v` gets its zone cutoff lowered by `Xvelcut * (1 - v/128)` cents, decided at note on. `2400` equals the SF2 2.01 default modulator (source velocity, linear, negative; amount -2400), which `mods=on` did not include. It works with or without `mods=on`.
+- **Modulation envelope**: `Xmodenv=on` (only on `mods=on` channels) applies the SF2 modulation envelope (generators 7, 11 and 25-32, and modulators whose destination is modEnvToPitch or modEnvToFilterFc). Attack, decay and release are linear. Fonts such as MuseScore General make velocity open the filter this way.
 
 Pitch note: SN76489, AY-3-8910 and NES pulse divide a clock by an integer, OPL by a 10-bit F-Number, so some notes are
 off the 12-tone scale by more than one cent. See the comment at the top of each Driver.
@@ -360,12 +461,16 @@ modern.scheduleLayerGain(pad, gameFrame * 735ull, 0.0f, 0);          // 0 frames
 ```
 
 - Targets are 0 (silent) to 1 (original level); a ramp runs from wherever the gain is when the command starts. `FadeCurve::EqualPower` (default) goes up as sin and down as cos, so fading one layer out while another fades in keeps the loudness steady; `FadeCurve::Linear` ramps the amplitude.
-- A bar is 192 ticks (4/4); pass `ticksPerBar` for another length, or `TickGrid::TICKS_PER_BEAT` for beats. The boundaries come from the song's own tempo changes and loops, computed up front without rendering, so `nextBarFrame(frame)` can be asked at any time. When no bar line is left in the song it returns `frame` unchanged.
+- A bar follows the song's own meter (`#meter`, `M7/8`; 192 ticks = 4/4 when none is written). `ModernSongStream::barTable()` lists every bar with its tick, length, output frame and loop pass; `frameOfTick()` and `tickAtFrame()` convert between ticks and frames. Pass `ticksPerBar` for a fixed length instead (`TickGrid::TICKS_PER_BEAT` for beats; the default is `TickGrid::SONG_METER`). The boundaries come from the song's own tempo changes and loops, computed up front without rendering, so `nextBarFrame(frame)` can be asked at any time. When no bar line is left in the song it returns `frame` unchanged.
 - **Deterministic by construction.** Commands name output frame numbers (or "the first bar line at or after frame F"), never wall-clock time or random numbers. The same song and the same commands produce the same bits whatever the chunk sizes are. For a game loop that reads 735 frames per game frame, issue commands with a start frame in the future; replaying the same game inputs reproduces the same audio.
 - **One caveat: late commands.** Gains are applied to frames as they are processed, which is slightly ahead of `position()` (the internal block, plus the limiter look-ahead in `ModernSongStream`). A command whose start frame is before `processedFrames()` starts at `processedFrames()` instead, and then the result depends on how the caller chunked its reads. Keep a margin (0.1 s or more) or use bar/beat boundaries.
 - In `ModernSongStream` the layer gain is applied after the group gain and the ducking and before the groups are summed, so sidechain and event ducking keep reacting to a muted group (a muted kick still pumps the bass). The layer gain multiplies by exactly 1.0 when unused, so it costs nothing and leaves the bits alone.
 - `scheduleLayerGain*` throws `std::out_of_range` for a layer number that does not exist, and `std::invalid_argument` for a target outside 0 to 1 or NaN.
 - **Threads.** A stream is not thread-safe. Calling `scheduleLayerGain*` on the game thread while an audio callback runs `read()` is a data race. Either call `read()` and the schedule functions from the same thread (the game loop reads a chunk per game frame and queues the PCM to the device), or guard both with one lock.
+
+### Segments, transitions, beats and endless loops
+
+`#loop forever` makes the streams loop without end (`loopCount <= 0` in `ModernSong::Options` and in `MultiChipStream`; `render()` has no end, so it counts that as one pass). `#segment` and `#transition` name ranges of the song and let a stream move between them on a beat or bar line; `AdaptiveSongPlayer` crossfades between two segments; `readWithBeats()` returns the beat and bar positions in each chunk. The grammar, the API and the timing rules are in [docs/ADAPTIVE_MUSIC.md](docs/ADAPTIVE_MUSIC.md).
 
 ## 変数、マクロ、エフェクトの送り
 
@@ -448,15 +553,24 @@ O2 L8 [%root %root >%root< %root]2
 #track keys chip=opl voice=epiano send=reverb:35,chorus:20
 ```
 
-- `名前:量` をコンマでつなぐ。名前は `reverb`、`delay`、`chorus`、量は % の 0〜100 (変数と式も使える)。同じ名前は 1 度だけ。
+- `名前:量` をコンマでつなぐ。名前は `reverb`、`delay`、`chorus`、または `#reverb name=<名前>` で付けた名前 (畳み込みリバーブなど。MML_MODERN.md の「畳み込みリバーブと名前付きリバーブ」)、量は % の 0〜100 (変数と式も使える)。同じ名前は 1 度だけ。名前は曲のどこで定義してもよく、未定義の名前は、書いた列つきのエラー。`#group <グループ> send=<名前>:量` は、そのグループの全トラックへの送り。
 - `ModernSongScript` (`ModernSong`) では、ミックスに効く。`ChipSong` (古いチップだけを `MultiChipSequencer` で鳴らす) は、読んで検査するだけで音は変わらない。値は `ChipTrackDecl::sends`、`ModernSongScript::ParseResult::sends` と `ModernSong::TrackSpec::sends` (0〜1) に残る。
 - 送りは、トラックの音に、グループのゲインとダッキングを掛けたあと (post-fader) の音を、モノラルにして、エフェクトごとのバスに足す。バスは既存の `Reverb`、`Delay`、`Chorus` (`MixBus` と同じ部品) を 1 サンプルずつ通し、戻りは左右に同じ値で、グループを足したあと、マスターのゲイン、幅、リミッターの手前に足す。トラックの dry の音 (グループのステム) は変わらない。
 - 送りは dry に足すだけなので、量 100% で、`ModernSong::Options::sendReverb`、`sendDelay`、`sendChorus` の wet の量が戻る。既定は `Reverb` と `Delay` の既定値と、`Chorus` の mix 0.7。エフェクトの設定 (部屋の大きさ、ディレイの時間など) はこの 3 つに書く。
 - 戻りは、ステムにも `send_reverb`、`send_delay`、`send_chorus` の名前で足される (使ったエフェクトだけ)。ステムの和がミックスになる関係は保たれる。同じ名前のグループは作れない (`std::invalid_argument`)。
 - 送りのあるトラックは、同じグループのほかのトラックと別に、そのトラックだけをもう 1 度描く。描く量が増える (OPNA などの重いチップに多く付けると効く)。送りに入るのはこの単独で描いた音なので、同じチップのほかのトラックと共有する状態 (OPNA の LFO など) まで、dry の中のそのトラックの音と同じとは限らない。
 - 量が 0 のエフェクトは、書かないのと同じ (出力は 1 ビットも変わらない)。範囲外は `std::invalid_argument`。
-- 曲の終わりは、最後のイベントのあと `#tail` の秒数まで。残響がそれより長いときは、`#tail` を伸ばす。
+- 曲の終わりは、最後のイベントのあと `#tail` の秒数まで (`#loop` が 2 以上なら、最後の周の末尾の休符のあと)。残響がそれより長いときは、`#tail` を伸ばす。
 - `ModernSongStream` も同じ `SendBus` を通すので、塊の切り方によらず `render()` と同じ float になる。層 (`scheduleLayerGain`) を外したグループのトラックの送りも止まる (エフェクトの中の残響は、そのまま鳴り終わる)。
+
+### `#loop` の周期
+
+- `#loop N` (N が 2 以上) は、曲を N 回流す。2 周目以降は最初の `$` から始まる (`$` が無ければ頭から)。
+- 1 周の長さは、曲の全トラック・全グループで 1 つに揃う。長さは、全トラックの末尾 (最後の休符まで数える。`C4 R4 R4 R4` は 1 小節) と、全イベントのうち最後の tick の大きい方。`#loop 2` と書くだけで効き、ほかの指定は要らない。
+- 以前は、グループごとに「そのグループの最後のイベントの tick」で折り返していた。末尾が休符のグループは、ほかのグループより早く 2 周目に入り、リズムがずれた (`#loop 2 #tail 0` で、グループ ga が `C1`、グループ gb が `C4 R4 R4 R4` なら、gb の 2 周目のキックが 2.0 秒でなく 0.5 秒に出た)。
+- 末尾の休符を数えるのは `#loop` が 2 以上のときだけ。`#loop` が無い (1 回の) 曲は、今までどおり最後のイベントで終わり (そのあと `#tail`)、出力は変わらない。同じ曲でも `#loop 2` の 1 周目は、`#loop` 無しより末尾の休符のぶん長くなる。
+- 最後の音のあとに `V` や `X` のランプなどのイベントを書くと、その tick が周期に入り、全グループの 1 周が 1 tick (テンポ 120 で約 10 ミリ秒) 長くなる。小節ちょうどで揃えたいときは、曲の最後に書かない。
+- `ModernSongStream` と、ダッキングの合図 (`#duck ... by=`)、`send=` の送りも同じ周期を使う。`ChipSong` (`MultiChipSequencer`) は `#loop` を読まず、`render(loopCount)` の引数で回数を決める。こちらは今までどおり、最後のイベントの tick で折り返す。
 
 ### 検査 `MmlValidator::validateSong(text)`
 

@@ -879,14 +879,13 @@ MITIRU_INLINE bool mitiru::Engine::runModule(
 	// renderer は run() の中で作る。作る前に、DLL が宣言した 3D 描画の機能を読んで渡す (ADR 0090)。
 	// 呼び出し側が renderNeeds を決めていればそれを使う
 	EngineConfig config = configIn;
+	// export の無い DLL は何も宣言しないのと同じに扱い、hot reload で宣言が増えたら足せるようにする
 	m_renderNeedsFromModule = false;
 	if (!config.renderNeeds)
 	{
-		if (const char* text = moduleRenderNeedsText())
-		{
-			config.renderNeeds = std::string(text);
-			m_renderNeedsFromModule = true;
-		}
+		const char* text = moduleRenderNeedsText();
+		config.renderNeeds = std::string(text != nullptr ? text : "");
+		m_renderNeedsFromModule = true;
 	}
 
 	ModuleAdapter adapter(this);

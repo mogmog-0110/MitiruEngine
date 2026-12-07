@@ -9,9 +9,11 @@
 #include <mitiru_mml/BoxDecimator.hpp>
 #include <mitiru_mml/ChipDriver.hpp>
 #include <mitiru_mml/LayerGains.hpp>
+#include <mitiru_mml/Playhead.hpp>
 #include <mitiru_mml/Timeline.hpp>
 
 #include <algorithm>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -31,25 +33,35 @@ public:
 	{
 		std::uint32_t outputRate = 44100;
 		int initialBpm = 120;
+		int initialBpmMicro = 0;             ///< initialBpm に足す端数 (百万分の 1 BPM 単位)
 		std::uint64_t tailNativeFrames = 0;  ///< 最後のイベントのあとに、ネイティブレートで描き足すフレーム数
 		bool allowDirect = false;            ///< ネイティブ (を整数倍にした) レートが出力と同じなら、箱型フィルターを通さない
 	};
 
 	/// @param events このチップの宛先 (chipIndex) 以外のイベントも含む、並べ済みの全イベント
+	/// @param loopCount 0 以下なら終わらずに繰り返す (尾は描かない)
+	/// @param playhead 区間を使う曲の再生位置。渡すと、tick の進み方はこの再生位置の Jump に従う
 	ChipStreamSource(ChipDriver& driver, std::uint32_t chipIndex,
-		std::shared_ptr<const std::vector<SeqEvent>> events, int loopCount, const Config& config)
+		std::shared_ptr<const std::vector<SeqEvent>> events, int loopCount, const Config& config,
+		std::shared_ptr<Playhead> playhead = nullptr)
 		: m_driver(&driver)
 		, m_device(&driver.device())
 		, m_chipIndex(chipIndex)
 		, m_events(std::move(events))
-		, m_clock(m_device->nativeRate(), TickClock::Rounding::CarryRemainder, config.initialBpm)
+		, m_clock(m_device->nativeRate(), TickClock::Rounding::CarryRemainder, config.initialBpm, config.initialBpmMicro)
 		, m_cursor(*m_events, loopCount)
 		, m_decimator(m_device->nativeRate() * repeatFor(m_device->nativeRate(), config.outputRate), config.outputRate)
 		, m_tailLeft(config.tailNativeFrames)
+		, m_playhead(std::move(playhead))
 	{
 		const std::uint32_t native = m_device->nativeRate();
 		m_repeat = repeatFor(native, config.outputRate);
 		m_direct = config.allowDirect && (native * m_repeat == config.outputRate);
+		if (m_playhead)
+		{
+			m_cursor.setDirected(true);
+			m_consumer = m_playhead->addConsumer();
+		}
 	}
 
 	[[nodiscard]] bool done() const noexcept
@@ -92,6 +104,8 @@ public:
 	}
 
 private:
+	static constexpr std::size_t SOUNDING_CHANNELS = 256;
+
 	[[nodiscard]] static std::uint32_t repeatFor(std::uint32_t native, std::uint32_t outputRate) noexcept
 	{
 		return (native >= outputRate) ? 1u : (outputRate + native - 1) / native;
@@ -105,17 +119,25 @@ private:
 		}
 		if (!m_cursor.finished())
 		{
-			const std::uint32_t samples = m_cursor.step(m_clock, [this](const SeqEvent& ev)
+			if (m_playhead)
+			{
+				applyJumps();
+			}
+			m_cursor.stepWithOffsets(m_clock,
+				[this](const SeqEvent& ev) { return isDelayedFor(ev, m_chipIndex); },
+				[this](const SeqEvent& ev)
 				{
 					if (ev.chip == m_chipIndex)
 					{
 						applySeqEvent(*m_driver, ev);
+						if (m_playhead)
+						{
+							trackSounding(ev);
+						}
 					}
-				});
-			if (samples > 0)
-			{
-				renderFrames(samples);
-			}
+				},
+				[this](std::uint32_t frames) { renderFrames(frames); });
+			++m_stepCount;
 			return true;
 		}
 		if (m_tailLeft > 0)
@@ -127,6 +149,71 @@ private:
 		}
 		m_done = true;
 		return false;
+	}
+
+	/// @brief 区間の遷移で NoteOff が飛ばされても音が残らないように、鳴っているチャンネルを覚える
+	void trackSounding(const SeqEvent& ev)
+	{
+		if (ev.channel < 0 || ev.channel >= static_cast<int>(SOUNDING_CHANNELS))
+		{
+			return;
+		}
+		if (ev.type == SeqEventType::NoteOn)
+		{
+			m_sounding.set(static_cast<std::size_t>(ev.channel));
+		}
+		else if (ev.type == SeqEventType::NoteOff)
+		{
+			m_sounding.reset(static_cast<std::size_t>(ev.channel));
+		}
+	}
+
+	/// @brief この tick の前に実行する遷移を、再生位置の記録から取って行う
+	void applyJumps()
+	{
+		m_playhead->ensureStep(m_stepCount);
+		while (m_nextJump < m_playhead->jumpCount())
+		{
+			const Playhead::Jump& jump = m_playhead->jump(m_nextJump);
+			if (jump.step != m_stepCount)
+			{
+				break;
+			}
+			performJump(jump);
+			++m_nextJump;
+		}
+		m_playhead->setConsumed(m_consumer, m_nextJump);
+	}
+
+	/// @brief 遷移 (plain でない) は、鳴っている音を離し、遷移先の tick より前の音量、定位、音色、パラメーターを順に当て直し、テンポを合わせる
+	/// @details plain は #loop と同じ折り返しで、何も足さない。
+	void performJump(const Playhead::Jump& jump)
+	{
+		if (!jump.plain)
+		{
+			for (std::size_t ch = 0; ch < SOUNDING_CHANNELS; ++ch)
+			{
+				if (m_sounding.test(ch))
+				{
+					m_driver->noteOff(static_cast<int>(ch));
+				}
+			}
+			m_sounding.reset();
+			for (const SeqEvent& ev : *m_events)
+			{
+				if (ev.tick >= jump.target)
+				{
+					break;
+				}
+				if (ev.chip == m_chipIndex && (ev.type == SeqEventType::Volume || ev.type == SeqEventType::Pan
+					|| ev.type == SeqEventType::Voice || ev.type == SeqEventType::Param))
+				{
+					applySeqEvent(*m_driver, ev);
+				}
+			}
+			m_clock.setTempo(jump.tempoBpm, jump.tempoMicro);
+		}
+		m_cursor.jumpTo(jump.target);
 	}
 
 	void renderFrames(std::uint32_t frames)
@@ -164,6 +251,11 @@ private:
 	TimelineCursor m_cursor;
 	BoxDecimatorStereo m_decimator;
 	std::uint64_t m_tailLeft;
+	std::shared_ptr<Playhead> m_playhead;
+	std::size_t m_consumer = 0;
+	std::uint64_t m_stepCount = 0;
+	std::uint64_t m_nextJump = 0;
+	std::bitset<SOUNDING_CHANNELS> m_sounding;
 	std::uint32_t m_repeat = 1;
 	bool m_direct = false;
 	bool m_done = false;

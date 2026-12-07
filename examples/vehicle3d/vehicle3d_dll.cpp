@@ -131,3 +131,4 @@ struct Vehicle3D
 MITIRU_ASSERT_NO_PADDING(Vehicle3D);
 MITIRU_REFLECT(Vehicle3D, speed, gear);
 MITIRU_GAME(Vehicle3D);
+MITIRU_RENDER_NEEDS("sky_atmosphere");

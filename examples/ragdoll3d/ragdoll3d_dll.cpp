@@ -126,3 +126,4 @@ void buildWorld(phys::JoltGameWorld& world, const void* memory)
 MITIRU_ASSERT_NO_PADDING(Ragdoll3D);
 MITIRU_REFLECT(Ragdoll3D, animT, x, z, hits);
 MITIRU_GAME(Ragdoll3D);
+MITIRU_RENDER_NEEDS("sky_atmosphere");

@@ -1,0 +1,23 @@
+; 拍子の表、小数のテンポとランプ、トラックごとの速さの例。ModernSongScript で読む
+; #meter 7/8*2 5/4*1 3/4*2 は、7/8 が 2 小節、5/4 が 1 小節、3/4 が 2 小節 (合わせて 864 tick)。ModernSongStream::barTable() が小節の頭の tick と出力フレームを返し、
+; scheduleLayerGainAtBar() が層の切り替えをこの小節の頭に合わせる。MML の中に M7/8 と書いても同じマーカーになる
+; リードの T120.5>150:6 は、6 拍かけて 120.5 から 150 へ BPM が直線で上がる。pad2 の Xrate=1.0143 は、このトラックだけ 1.43% 速く進む (リードと少しずつずれる)
+#tempo 120.5
+#meter 7/8*2 5/4*1 3/4*2
+#limiter ceiling=-1 release=90
+#tail 1.5
+#group drums gain=-2
+#group lead gain=-4
+#group pad gain=-6
+
+#track kick chip=drums drum=kick group=drums
+O4 [C4 C4 C4 C8]2 [C4]5 [C4]6
+
+#track lead chip=synth voice=square-lead group=lead
+T120.5>150:6 O5 L8 [C D E G A G E D]4 C D E G
+
+#track pad chip=synth voice=pad group=pad
+O4 L8 [C D E G A G E D]4 C D E G
+
+#track pad2 chip=synth voice=pad group=pad
+Xrate=1.0143 O4 L8 [C D E G A G E D]4 C D E G

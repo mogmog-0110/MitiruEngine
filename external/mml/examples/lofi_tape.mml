@@ -1,0 +1,27 @@
+; ローファイの例: テープの揺れ、サチュレーションの型、ビットクラッシャー、逆再生リバーブ
+; keys はテープ (wow、flutter、wander) とテープ型のサチュレーション、hat は 6 bit と 11025 Hz、pad は逆再生リバーブで音の頭の手前に尾を膨らませる
+#tempo 84
+#tail 3.0
+#limiter ceiling=-1 release=90
+#reverb type=plate predelay=12 hpf=180 damp=0.35 wet=0.28
+#duck target=bass,pad by=kick depth=-7 attack=3 release=170
+#group kick gain=1 drive=4 sat=hard os=2
+#group hat gain=-7 hpf=300 bits=6 srate=11025 crushdither=on
+#group bass hpf=30 sat=tube drive=6
+#group pad gain=-4 hpf=120 width=1.2 revsend=40 revtime=1.2 revdamp=0.5
+#group keys gain=-2 hpf=200 sat=tape drive=8 os=2 wow=10 wowrate=0.7 flutter=3 flutterrate=8 wander=2 bits=12
+
+#track kick chip=drums drum=kick group=kick
+O4 L4 [C C C C]4
+
+#track hat chip=drums drum=hat group=hat
+O4 L8 [R C]16
+
+#track bass chip=synth voice=saw-bass group=bass
+O2 L8 [C C >C< C C C G C]2 [A- A- >A-< A- A- A- E- A-]2
+
+#track pad chip=synth voice=supersaw group=pad send=reverb:40
+O4 L1 'CE-G' 'A-CE-' 'CE-G' 'E-GB-'
+
+#track keys chip=synth voice=pad group=keys send=reverb:20
+O5 L8 R1 G E- G >C4.< B-4 G4 R4 E-4 G A- G E- C R4 D F G B- >D4< C2

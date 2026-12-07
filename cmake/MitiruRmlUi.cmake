@@ -121,6 +121,8 @@ if(MSVC)
 	target_compile_options(mitiru_ui_rml PRIVATE /utf-8 /FS /W4 /wd4100)
 endif()
 
+include("${CMAKE_CURRENT_LIST_DIR}/MitiruThorVG.cmake")
+
 set(_rml_be "${_rml_root}/Backends")
 if(NOT EXISTS "${_rml_be}/RmlUi_Renderer_DX12.cpp")
 	return()

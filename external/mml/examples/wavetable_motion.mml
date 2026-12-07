@@ -1,0 +1,32 @@
+; ウェーブテーブルのシンセの例。表の位置を LFO、エンベロープ、ベロシティ、MML のランプで動かす。ModernSongScript で読む
+#tempo 96
+#limiter ceiling=-1 release=90
+#tail 2.5
+#group bass gain=-2
+#group pad gain=-5
+#group lead gain=-3
+#duck target=pad by=bass depth=-4 attack=4 release=180
+
+; wt-pad は母音の表を LFO でゆっくり動かす。Xwtlfo で動く幅を替えられる
+#track pad chip=synth voice=wt-pad group=pad send=reverb:35
+O3 L1 'ACE' 'FAC' Xwtlfo=70 'CEG' Xwtlfo=40 'GBD'
+
+; wt-sweep はパルス幅の表。ランプで位置を行き来させる
+#track sweep chip=synth voice=wt-sweep vol=9 group=pad
+O4 L1 Xwtpos=10>90/1 A Xwtpos=90>10/1 F Xwtpos=10>90/1 G Xwtpos=90>10/1 E
+
+; wt-bass は折り返しの深さがエンベロープで閉じる。Xwtenv が深さ
+#track bass chip=synth voice=wt-bass group=bass
+O2 L8 [A A R A]2 [F F R F]2 [C C R C]2 [G G R G]2
+
+; wt-lead は強く弾く (V が大きい) ほど明るい。Xwtvel が深さ
+#track lead chip=synth voice=wt-lead group=lead send=delay:20
+O5 L8 V15 E V8 A V12 >C V15 E< V6 D V10 G V15 B V7 A L2 V15 E
+
+; wt-pluck は発音の直後だけ明るい。表は digital
+#track pluck chip=synth voice=wt-pluck vol=10 group=lead
+O4 L16 [A >C E A< G >C E G<]3 [F A >C F< G B >D G<]3 L1 A
+
+; wt-organ は Xtable でほかの表に替えられる
+#track organ chip=synth voice=wt-organ vol=8 group=pad
+O3 L2 Xwtpos=0>100/1 C E Xtable=vowel Xwtpos=30 G E

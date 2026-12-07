@@ -196,6 +196,7 @@ private:
 	[[nodiscard]] bool createPipelines();
 	[[nodiscard]] bool createCommandSignatures();
 	[[nodiscard]] bool createPersistentBuffers();
+	[[nodiscard]] bool persistentBuffersReady() const noexcept;
 	void ensureScreenResources(uint32_t width, uint32_t height);
 	void ensureSceneResources(ID3D12GraphicsCommandList* cmd);
 	void uploadTextures(ID3D12GraphicsCommandList* cmd);

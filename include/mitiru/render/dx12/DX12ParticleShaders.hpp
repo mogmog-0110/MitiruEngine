@@ -357,6 +357,14 @@ float4 PSAdditive(VSOutput input) : SV_TARGET
     return float4(input.Color.rgb * s.rgb * a, a);
 }
 
+// oit を宣言しないときの PSAlpha の代わり。PSAlpha と同じく a を 0〜1 に収めてから前乗せにする
+float4 PSAlphaOver(VSOutput input) : SV_TARGET
+{
+    float4 s = sprite(input.Uv);
+    float a = saturate(input.Color.a * s.a * softFade(input));
+    return float4(input.Color.rgb * s.rgb * a, a);
+}
+
 struct OitOutput { float4 accum : SV_TARGET0; float reveal : SV_TARGET1; };
 
 // WeightedBlendedOIT.hpp と同じ重み

@@ -159,3 +159,4 @@ void buildWorld(phys::JoltGameWorld& world, const void* memory)
 MITIRU_ASSERT_NO_PADDING(Cloth3D);
 MITIRU_REFLECT(Cloth3D, t, windScale);
 MITIRU_GAME(Cloth3D);
+MITIRU_RENDER_NEEDS("sky_atmosphere");

@@ -9,5 +9,4 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include <miniaudio.h>
 
-#undef STB_VORBIS_HEADER_ONLY
-#include <stb_vorbis.c>
+// 実装は MitiruMML の stb_vorbis (CMake の stb_vorbis) がリンクで与える。ここにも実装を置くと、同じ名前が 2 つ定義されてリンクが通らない。

@@ -14,6 +14,7 @@
 /// @endcode
 
 #include <mitiru_mml/MmlTypes.hpp>
+#include <mitiru_mml/Sf2Modulators.hpp>
 #include <mitiru_mml/SampleInstrument.hpp>
 
 #include <cmath>
@@ -45,6 +46,38 @@ public:
 		int exclusiveClass = 0;  ///< 0 以外なら、同じ値のゾーンの音を止める (ハイハットのチョーク)
 		int rootKey = -1;        ///< 原音の鍵。scaleTuning が 1 でないときに使う
 		float scaleTuning = 1.0f; ///< 鍵 1 つあたりの音程の変化の割合 (0 でどの鍵も同じ高さ)
+
+		// 以下は SamplerDevice が mods=on のときだけ読む。切っていれば、ここの値は音に影響しない
+		std::vector<Sf2Modulator> modulators; ///< SF2 の既定のモジュレーターに、インストゥルメントとプリセットの分を重ねたもの
+		int filterFcCents = 13500;  ///< カットオフ (絶対セント)。filterHz と違い、開いていても値を持つ
+		int filterQCb = 0;          ///< 共振 (センチベル)
+		int vibLfoToPitchCents = 0;
+		int vibLfoDelayTc = -12000; ///< タイムセント。-12000 以下は待たない
+		int vibLfoFreqCents = 0;    ///< 絶対セント (0 が 8.176 Hz)
+		int modLfoToPitchCents = 0;
+		int modLfoToFcCents = 0;
+		int modLfoToVolumeCb = 0;
+		int modLfoDelayTc = -12000;
+		int modLfoFreqCents = 0;
+
+		// モジュレーションエンベロープ (SF2 のジェネレーター 7、11、25〜32)。SamplerDevice が mods=on で Xmodenv=on のときだけ読む
+		int modEnvToPitchCents = 0;
+		int modEnvToFcCents = 0;
+		int modEnvDelayTc = -12000;
+		int modEnvAttackTc = -12000;
+		int modEnvHoldTc = -12000;
+		int modEnvDecayTc = -12000;
+		int modEnvSustainPermille = 0;   ///< 0.1% 単位の下がり幅。1000 でサステインが 0
+		int modEnvReleaseTc = -12000;
+		int keyToModEnvHoldTc = 0;       ///< 鍵 1 つあたりのタイムセント (60 が基準)
+		int keyToModEnvDecayTc = 0;
+
+		// 以下は SFZ の指定。SF2 のゾーンは既定のまま (SamplerDevice の発音の選び方が変わらない)
+		int seqLength = 1;       ///< ラウンドロビンの長さ (seq_length)。1 は順番で選ばない
+		int seqPosition = 1;     ///< このゾーンが鳴る順番 (seq_position。1 から)
+		int group = 0;           ///< group。0 は無し
+		int offBy = 0;           ///< off_by。この値の group のゾーンが鳴ると、このゾーンの音を止める。0 は無し
+		bool oneShot = false;    ///< loop_mode=one_shot。消音を受けず、ループせずに最後まで鳴る
 	};
 
 	/// @brief 既製ゾーンを追加する。

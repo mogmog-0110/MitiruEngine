@@ -142,3 +142,4 @@ struct Footing3D
 MITIRU_ASSERT_NO_PADDING(Footing3D);
 MITIRU_REFLECT(Footing3D, x, baseY, t, turnLeft, stepMix, feetOff);
 MITIRU_GAME(Footing3D);
+MITIRU_RENDER_NEEDS("sky_atmosphere");

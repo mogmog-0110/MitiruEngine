@@ -399,7 +399,10 @@ void drawParticleColor(D3D12_GPU_VIRTUAL_ADDRESS frameCb, D3D12_GPU_DESCRIPTOR_H
 {
 	auto* cl = m_graphicsCmdList.Get();
 	const auto rtv = m_msaaColorRtvHeap->GetCPUDescriptorHandleForHeapStart();
-	dx12::WeightedBlendedOIT* oit = hasParticleBlend(ParticleBlend::Alpha) ? currentOit() : nullptr;
+	const bool alpha = hasParticleBlend(ParticleBlend::Alpha);
+	if (alpha) { features::use(features::Feature::Oit); }
+	// 副ビューの currentOit は宣言を見ずに作るので、oit を宣言したとき (PSO がある) だけ WBOIT へ描く
+	dx12::WeightedBlendedOIT* oit = alpha && m_oitTransparentPSO ? currentOit() : nullptr;
 	if (oit != nullptr)
 	{
 		oit->beginAccumulate(cl, nullptr);
@@ -407,6 +410,18 @@ void drawParticleColor(D3D12_GPU_VIRTUAL_ADDRESS frameCb, D3D12_GPU_DESCRIPTOR_H
 		cl->SetPipelineState(m_particleAlphaPSO.Get());
 		drawParticleInstances(ParticleBlend::Alpha, frameCb, table);
 		oit->composite(cl, rtv);
+	}
+	else if (alpha)
+	{
+		// oit を宣言していないと蓄積先が無い。メッシュの半透明と同じく、代わりの描き方で続けて 1 回だけ知らせる
+		features::note(features::Feature::Oit);
+		if (m_particleAlphaOverPSO)
+		{
+			cl->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+			setFullViewport();
+			cl->SetPipelineState(m_particleAlphaOverPSO.Get());
+			drawParticleInstances(ParticleBlend::Alpha, frameCb, table);
+		}
 	}
 	if (hasParticleBlend(ParticleBlend::Additive))
 	{

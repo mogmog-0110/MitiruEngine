@@ -1,5 +1,6 @@
 #include <mitiru/ui_rml/RmlRenderInterfaceDx12.hpp>
 #include <mitiru/ui_rml/dx12/RmlDx12Internal.hpp>
+#include <mitiru/ui_rml/RmlDynamicImage.hpp>
 
 #include <mitiru/gfx/dx12/Dx12FenceWait.hpp>
 #include <mitiru/gfx/GpuCompat.hpp>
@@ -253,6 +254,7 @@ void RmlRenderInterfaceDx12::RenderGeometry(Rml::CompiledGeometryHandle geometry
 	if (g == nullptr || (texture != 0 && t == nullptr) || !ensureFrameOpen()) { return; }
 	bindTopLayer();
 	if (t != nullptr && t->externalSlot >= 0 && !refreshExternal(*t)) { return; }
+	if (t != nullptr && t->dynamicId != 0 && !refreshDynamic(*t)) { return; }
 	if (t != nullptr)
 	{
 		setPso(clipped(RmlPso::Texture, RmlPso::TextureClip));
@@ -363,6 +365,57 @@ bool RmlRenderInterfaceDx12::refreshExternal(Texture& t)
 	return true;
 }
 
+Rml::TextureHandle RmlRenderInterfaceDx12::addDynamicTexture(std::uint32_t id, Rml::Vector2i& dimensions)
+{
+	const RmlDynamicImage* image = findDynamicImage(id);
+	if (!m_ready || image == nullptr || image->width <= 0 || image->height <= 0) { return {}; }
+	gfx::GpuResource tex;
+	if (FAILED(gfx::createGpuResource(m_device, D3D12_HEAP_TYPE_DEFAULT, textureDesc(image->width, image->height),
+	                                  D3D12_RESOURCE_STATE_COPY_DEST, nullptr, tex)))
+	{
+		return {};
+	}
+	dimensions = { image->width, image->height };
+	const Rml::TextureHandle handle = addTexture(std::move(tex), image->width, image->height, D3D12_RESOURCE_STATE_COPY_DEST);
+	if (Texture* t = m_textures.get(handle)) { t->dynamicId = id; }
+	return handle;
+}
+
+bool RmlRenderInterfaceDx12::refreshDynamic(Texture& t)
+{
+	const RmlDynamicImage* image = findDynamicImage(t.dynamicId);
+	if (image == nullptr || image->serial == 0) { return false; }
+	if (image->serial == t.dynamicSerial) { return true; }
+	if (image->width != t.width || image->height != t.height ||
+	    image->rgba.size() < static_cast<std::size_t>(t.width) * static_cast<std::size_t>(t.height) * 4)
+	{
+		return false;
+	}
+	// 毎フレームの書き換えでも新しい資源を作らないよう、フレームごとの upload の ring から借りて同じテクスチャへ写す
+	const UINT rowBytes = static_cast<UINT>(t.width) * 4u;
+	const UINT rowPitch = (rowBytes + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1u) & ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1u);
+	const auto a = m_ring.allocate(static_cast<UINT64>(rowPitch) * static_cast<UINT64>(t.height), D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
+	if (!a.valid()) { return false; }
+	for (int y = 0; y < t.height; ++y)
+	{
+		std::memcpy(static_cast<Rml::byte*>(a.cpuPtr) + static_cast<std::size_t>(y) * rowPitch, image->rgba.data() + static_cast<std::size_t>(y) * rowBytes, rowBytes);
+	}
+	if (t.state != D3D12_RESOURCE_STATE_COPY_DEST) { transition(m_list.Get(), t.resource.Get(), t.state, D3D12_RESOURCE_STATE_COPY_DEST); }
+	D3D12_TEXTURE_COPY_LOCATION dst = {};
+	dst.pResource = t.resource.Get();
+	dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	D3D12_TEXTURE_COPY_LOCATION src = {};
+	src.pResource = a.resource;
+	src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+	src.PlacedFootprint.Offset = a.offset;
+	src.PlacedFootprint.Footprint = { dx12::kRmlColorFormat, static_cast<UINT>(t.width), static_cast<UINT>(t.height), 1, rowPitch };
+	m_list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+	transition(m_list.Get(), t.resource.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+	t.state = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+	t.dynamicSerial = image->serial;
+	return true;
+}
+
 Rml::TextureHandle RmlRenderInterfaceDx12::LoadTexture(Rml::Vector2i& dimensions, const Rml::String& source)
 {
 	if (source.rfind(kView3DImageScheme, 0) == 0)
@@ -370,6 +423,7 @@ Rml::TextureHandle RmlRenderInterfaceDx12::LoadTexture(Rml::Vector2i& dimensions
 		const int slot = std::atoi(source.c_str() + kView3DImageScheme.size());
 		return addExternalTexture(slot, dimensions);
 	}
+	if (const std::uint32_t id = dynamicImageId(source); id != 0) { return addDynamicTexture(id, dimensions); }
 	std::vector<Rml::byte> file;
 	if (!dx12::readWholeFile(source, file)) { return {}; }
 	int w = 0, h = 0, n = 0;

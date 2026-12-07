@@ -211,4 +211,5 @@ MITIRU_ACTIONS(R"json({ "actions": [
   { "id": "dash", "label": "Dash", "slot": "key:Shift", "reads": ["key:Shift", "pad:RB"], "defaults": ["key:Shift", "pad:RB"] }
 ] })json");
 MITIRU_GAME(Coop3D);
+MITIRU_RENDER_NEEDS("ambient_occlusion,taa_motion_vectors");
 MITIRU_NET_PREDICT(Coop3D);

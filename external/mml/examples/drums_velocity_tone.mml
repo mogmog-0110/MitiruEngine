@@ -1,0 +1,21 @@
+; drums の Xvel (ベロシティを音色にも効かせる) と、ハイハットとシンバルの帯域を決める Xhpcut と Xlpcut の例
+; Xvel=on のとき、弱い (V が小さい) スネアはスナッピーが減り、弱いキックはクリックが減る。最大の V15 は従来と同じ音
+; ハイハットとシンバルは、既定ではエネルギーの大半が 8 kHz 以上にある。Xhpcut=<Hz> で高域通過のカットオフ、Xlpcut=<Hz> で低域通過のカットオフを決めると、帯域が下がる。ModernSongScript で読む
+#tempo 110
+#limiter ceiling=-1 release=90
+#tail 1.2
+#group drums gain=0
+
+#track kick chip=drums drum=kick group=drums
+O4 Xvel=on L4 V15 C V9 C V15 C V6 C [V15 C V7 C]2
+
+#track snare chip=drums drum=snare group=drums
+O4 Xvel=on L4 [R V15 C R V15 C]2 R V6 C R V15 C
+
+; 帯域を 3 kHz から 5 kHz にしたハイハット
+#track hat chip=drums drum=hat group=drums
+O4 Xhpcut=3000 Xlpcut=5000 L8 [C C C C]8
+
+; 帯域を決めない既定のオープンハイハット (比べる)
+#track openhat chip=drums drum=openhat group=drums
+O4 L2 R C R C R C R C

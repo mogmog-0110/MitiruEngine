@@ -93,6 +93,7 @@
 
 #include "FileAudioEngine.hpp"
 #include "HostMmlBake.hpp"
+#include "HostRenderDoc.hpp"
 #include "HostMml.hpp"
 #include "HostAudioCapture.hpp"
 #include "HostAccessibility.hpp"
@@ -142,9 +143,12 @@ std::string hostSplashPath(const std::string& given, const std::filesystem::path
 
 /// @brief replay の照合で、記録の GameMemory の後ろに付いた窓口の hash と今の窓口を比べる (ADR 0054)。
 ///        食い違ったフレームは窓口ごとに sideStateReplayMarks へ積み、side_state のツール窓が読む。
+///        detail を渡すと、食い違ったチャンネルについて部品の名前まで絞った結果を入れる (ADR 0165)。録画に部品の hash が無く、
+///        今のチャンネルも部品を出さないときは、今までと同じ {"sideState": 名前} だけにする
 /// @return 最初に食い違った窓口の名前。一致すれば空
 std::string replaySideDivergence(mitiru::Engine& engine, const std::vector<std::uint8_t>& recorded,
-                                 std::uint32_t memSize, std::uint32_t frame, std::vector<std::uint8_t>& liveScratch)
+                                 std::uint32_t memSize, std::uint32_t frame, std::vector<std::uint8_t>& liveScratch,
+                                 nlohmann::json* detail = nullptr)
 {
 	mitiru::observe::SideImageView rec;
 	mitiru::observe::SideImageView live;
@@ -158,7 +162,20 @@ std::string replaySideDivergence(mitiru::Engine& engine, const std::vector<std::
 		return "(今の状態を保存できない)";
 	}
 	mitiru::observe::sideStateReplayMarks().note(frame, rec, live);
-	return std::string(mitiru::observe::firstDivergedSideChannel(rec, live));
+	std::string name(mitiru::observe::firstDivergedSideChannel(rec, live));
+	const mitiru::observe::SideImageItem* item = (detail != nullptr && !name.empty()) ? rec.find(name) : nullptr;
+	if (item != nullptr)
+	{
+		const std::vector<mitiru::module::SideStatePart> parts = engine.moduleSideStateParts(name);
+		if (item->partCount > 0 || !parts.empty())
+		{
+			const auto d = mitiru::observe::divergedSideParts(*item, parts.data(), static_cast<std::int32_t>(parts.size()));
+			*detail = nlohmann::json{{"sideState", name}};
+			if (!d.names.empty()) { (*detail)["parts"] = d.names; }
+			if (!d.note.empty()) { (*detail)["partsNote"] = d.note; }
+		}
+	}
+	return name;
 }
 
 /// プロセスの cwd を argv[0] のディレクトリに固定する。EngineConfig 内の相対パス
@@ -284,6 +301,12 @@ struct CliArgs
 	float                 loFiDither = 1.0f;   // --lofi-dither S
 	bool                  loFiHard = false;    // --lofi-hard: 柔らか拡大を切りニアレストにする
 	bool                  loFiVi = false;      // --lofi-vi: 映像出力段の de-dither + divot
+	int                   colorLook = 0;       // --color-look N: 色の仕上げの N 番の組を、ゲームの番号に関わらず掛ける
+	std::string           colorLooksPath;      // --color-looks F: 色の仕上げの宣言 (既定 assets/color_looks.json)
+	std::string           renderDocFrames;     // --renderdoc-capture 60,300: その update を映す描画を RenderDoc で撮る
+	std::string           renderDocDll;        // --renderdoc-dll: renderdoc.dll の場所 (既定は RenderDoc を入れた場所)
+	std::string           renderDocOut;        // --renderdoc-out: .rdc の名前の頭
+	bool                  loFiBlueNoise = false; // --lofi-blue-noise: Bayer の代わりに blue-noise でディザ
 	float                 loFiGamma = 1.0f;    // --lofi-gamma: 出力ガンマ (1 で素通し)
 	mitiru::render::AntiAliasing3D antiAliasing3D = mitiru::render::AntiAliasing3D::MsaaFxaa;  // --aa fxaa|msaa|taa|smaa
 	float                 motionBlur3D = 0.0f; // --motion-blur S: 3D の動きのぼけ (シャッターの割合 0..1)
@@ -316,6 +339,7 @@ struct CliArgs
 	                                           // -1=未指定 (ゲームの MITIRU_REWIND_BUDGET 宣言 > 既定 512MB)
 	int                   rewindRawMb = -1;    // --rewind-raw-mb <N>: 生で持つ上限 (MB、0=予算まで生)。-1=既定 64MB
 	int                   recordStateEvery = 60; // --record-state-every <N>: --record で state blob を書く間隔 (0=毎フレーム)
+	bool                  recordSideParts = false; // --record-side-parts: --record のチャンネルに部品ごとの hash も付ける (ADR 0165)
 	bool                  fixedSize = false;   // --fixed-size: ユーザのウィンドウリサイズを禁止 (#44)
 	mitiru::EngineConfig::ResizeMode resizeMode = mitiru::EngineConfig::ResizeMode::Actual;  // --resize-mode actual|virtual|keep|integer
 	bool                  windowFit = false;   // --window-fit: 初期のウィンドウを画面の 75% に収まる整数倍にする
@@ -706,6 +730,10 @@ CliArgs parseArgs(int argc, char* argv[])
 		{
 			out.saveRoundtripTest = true;
 		}
+		else if (a == "--record-side-parts")
+		{
+			out.recordSideParts = true;
+		}
 		else if (a == "--record-state-every")
 		{
 			if (i + 1 < argc) { try { out.recordStateEvery = std::stoi(argv[++i]); } catch (...) {} }
@@ -920,6 +948,33 @@ CliArgs parseArgs(int argc, char* argv[])
 		else if (a == "--lofi-vi")
 		{
 			out.loFiVi = true;
+			out.loFi = true;
+		}
+		else if (a == "--color-look")
+		{
+			if (i + 1 < argc) { try { out.colorLook = std::stoi(argv[++i]); } catch (...) {} }
+			if (out.colorLook < 1 || out.colorLook > 255) { out.parseError = "--color-look は 1 から 255 の番号を指定してください"; }
+		}
+		else if (a == "--color-looks")
+		{
+			if (i + 1 < argc) { out.colorLooksPath = argv[++i]; }
+		}
+		else if (a == "--renderdoc-capture")
+		{
+			if (i + 1 < argc) { out.renderDocFrames = argv[++i]; }
+			if (out.renderDocFrames.empty()) { out.parseError = "--renderdoc-capture には撮るフレームの番号を続けてください (例: 120 か 60,300)"; }
+		}
+		else if (a == "--renderdoc-dll")
+		{
+			if (i + 1 < argc) { out.renderDocDll = argv[++i]; }
+		}
+		else if (a == "--renderdoc-out")
+		{
+			if (i + 1 < argc) { out.renderDocOut = argv[++i]; }
+		}
+		else if (a == "--lofi-blue-noise")
+		{
+			out.loFiBlueNoise = true;
 			out.loFi = true;
 		}
 		else if (a == "--lofi-gamma")
@@ -1164,6 +1219,9 @@ void printUsage(bool full)
 		"  --record F       毎フレームの入力と state を .mtrr F に記録する (--replay-test と排他)\n"
 		"  --record-state-every N  --record 時、state blob (GameMemory 全体) を N フレームごとに\n"
 		"                   記録する (既定 60。0=毎フレーム。save/load を跨ぐフレームは周期を無視して必ず記録)\n"
+		"  --record-side-parts  --record 時、MITIRU_SIDE_STATE のチャンネルに部品ごとの hash も付ける。--replay-test が\n"
+		"                   チャンネルの食い違いを部品の名前 (EnTT の registry なら部品の型) で言う。チャンネルの物に partHashes が要る。\n"
+		"                   付けた録画は、このフラグを知らない版の host では読めない\n"
 		"  --replay-test F  .mtrr F をヘッドレスで再実行し、記録済み GameMemory と bit-exact 照合する\n"
 		"                   (CI リグレッションゲート。相違があれば非ゼロ終了)\n"
 		"  --oracle-log     組込オラクル違反を機械可読な \"[oracle] ...\" 行として stderr に追加出力する\n"
@@ -1268,6 +1326,11 @@ void printUsage(bool full)
 		"                   stdout に 1 行 JSON でも出す (CLI 側の正規表現パース置換用)\n"
 		"  --lofi-hard      --lofi の柔らか拡大を切りニアレスト拡大にする\n"
 		"  --lofi-vi        --lofi の映像出力段に de-dither + divot を掛ける\n"
+		"  --color-look N   色の仕上げ (color_looks.json) の N 番の組を、ゲームの SceneLook::colorLut に関わらず 3D に掛ける\n"
+		"  --color-looks F  色の仕上げの宣言のファイル (既定 assets/color_looks.json)\n"
+		"  --renderdoc-capture N[,M...]  update N を映す描画を RenderDoc で .rdc に撮る (--capture-every と同じ数え方。RenderDoc が要る)\n"
+		"  --renderdoc-dll P  renderdoc.dll の場所 (既定 %ProgramFiles%\\RenderDoc)。--renderdoc-out X で名前の頭を X にする (X_frameN.rdc)\n"
+		"  --lofi-blue-noise --lofi のディザを 4x4 Bayer から blue-noise に替える\n"
 		"  --lofi-gamma G   --lofi 出力段のガンマ補正 (既定 1.0 = 素通し)\n"
 		"  --aa M           3D の AA: fxaa (既定、MSAA 4x + FXAA) / msaa (MSAA 4x だけ) / taa (MSAA 4x + TAA) / smaa (MSAA 4x + SMAA 1x)\n"
 		"  --motion-blur S  3D の動きのぼけ。S はシャッターの割合 0..1 (既定 0 = 無効)\n"
@@ -1856,6 +1919,14 @@ static int hostMain(int argc, char* argv[])
 		mitiru::console::noticef("%s という引数はないので、--help で使える引数を確かめてください", args.unknownOption.c_str());
 		return 1;
 	}
+	// renderdoc.dll は D3D のデバイスより先に読まないとデバイスを捕まえられないので、他の準備より前に読む
+	std::optional<mitiru::debug::RenderDocCapture> renderDoc;
+	if (const int rc = mitiru::host::startRenderDoc({args.renderDocFrames, args.renderDocDll, args.renderDocOut, args.captureDir,
+	                                                 args.dllPath.empty() ? std::string("mitiru_host") : args.dllPath.stem().string()},
+	                                                renderDoc); rc != 0)
+	{
+		return rc;
+	}
 	if (args.view.active())
 	{
 		const int viewCode = prepareViewRun(args);
@@ -2286,10 +2357,13 @@ static int hostMain(int argc, char* argv[])
 		cfg.loFi.ditherStrength= args.loFiDither;
 		cfg.loFi.softUpscale   = !args.loFiHard;
 		cfg.loFi.viFilter      = args.loFiVi;
+		cfg.loFi.blueNoise     = args.loFiBlueNoise;
 		cfg.loFi.gamma         = args.loFiGamma;
 	}
 	cfg.antiAliasing3D = args.antiAliasing3D;
 	cfg.motionBlur3D   = args.motionBlur3D;
+	cfg.colorLook3D    = args.colorLook;
+	if (!args.colorLooksPath.empty()) { cfg.colorLooks3D = args.colorLooksPath; }
 	cfg.screenSpaceReflections3D = args.ssr3D;
 	cfg.lightingBake3D = args.lightingBake;
 	cfg.dynamicGi3D = args.ddgi3D;
@@ -2774,6 +2848,7 @@ static int hostMain(int argc, char* argv[])
 		mitiru::host::HostAudioCapture::kSampleRate) * mitiru::host::HostAudioCapture::kChannels * 10 * 60;
 	std::unique_ptr<mitiru::audio::detail::MiniaudioOutputTap> audioTap;
 	mitiru::Engine engine;
+	if (renderDoc) { engine.setRenderDocCapture(&*renderDoc); }
 	ship.attach(engine);
 	environmentWatch.attach(engine);
 	online.attach(engine);
@@ -2889,8 +2964,9 @@ static int hostMain(int argc, char* argv[])
 		// format version は上げない。save/load intent が関係するフレームだけは周期にかかわらず
 		// 必ず state を書く (replay 側での save/load の代用が周期の間で失敗しないようにする)。
 		const int stateEvery = args.recordStateEvery;
+		const bool sideParts = args.recordSideParts;
 		cfg.onModuleFrameRecorded =
-			[&recorder, &frameIdx, &engine, stateEvery, blob = std::vector<std::uint8_t>{},
+			[&recorder, &frameIdx, &engine, stateEvery, sideParts, blob = std::vector<std::uint8_t>{},
 			 side = std::vector<std::uint8_t>{}](const mitiru::module::InputSnapshot& snap,
 			                                    const mitiru::module::FrameIntents& fi) mutable
 			{
@@ -2908,7 +2984,7 @@ static int hostMain(int argc, char* argv[])
 				{
 					// GameMemory の外に持つ状態は、照合用に hash だけを後ろに付ける。ロードを代用するフレームは
 					// 戻せるよう bytes ごと付ける (observe/SideStateImage.hpp の形)。
-					(void)engine.captureModuleSideState(side, saveOrLoad);
+					(void)engine.captureModuleSideState(side, saveOrLoad, false, sideParts);
 					blob.assign(static_cast<const std::uint8_t*>(mem), static_cast<const std::uint8_t*>(mem) + memSize);
 					blob.insert(blob.end(), side.begin(), side.end());
 					recorder.record(frameIdx++, snap, blob.data(), static_cast<std::uint32_t>(blob.size()));
@@ -3131,13 +3207,16 @@ static int hostMain(int argc, char* argv[])
 				// 食い違った後も窓口ごとの照合は続け、どの窓口がどのフレームでずれたかを残す
 				if (memSize > 0 && mem != nullptr && sizeOk && sideGame)
 				{
-					const std::string diverged = replaySideDivergence(engine, recordedMem, memSize, replayFrame, liveSide);
+					nlohmann::json sideDetail;
+					const std::string diverged = replaySideDivergence(engine, recordedMem, memSize, replayFrame, liveSide,
+					                                                  memDiverged ? nullptr : &sideDetail);
 					if (!diverged.empty() && !memDiverged)
 					{
 						memCompared     = true;
 						memDiverged     = true;
 						memDivergeFrame = replayFrame;
-						memDivergeDiff  = nlohmann::json::array({nlohmann::json{{"sideState", diverged}}}).dump();
+						memDivergeDiff  = nlohmann::json::array(
+							{sideDetail.is_object() ? sideDetail : nlohmann::json{{"sideState", diverged}}}).dump();
 					}
 				}
 				if (memSize > 0 && mem != nullptr && sizeOk)
@@ -3328,6 +3407,7 @@ static int hostMain(int argc, char* argv[])
 		return 3;
 	}
 	if (hostStreaming.bakeFailures() > 0) { return 4; }   // --bake-caches で読めない資産があった
+	if (const int rc = mitiru::host::reportRenderDoc(renderDoc); rc != 0) { return rc; }
 
 	if (perfStats.keepAll)
 	{

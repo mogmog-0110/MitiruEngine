@@ -21,6 +21,13 @@ public:
 
 	void rewind(std::uint64_t startFrame = 0) noexcept { m_cursor = std::min(startFrame, m_frames); }
 
+	bool seek(std::uint64_t frame) override
+	{
+		if (frame > m_frames) { return false; }
+		rewind(frame);
+		return true;
+	}
+
 	std::uint64_t read(float* out, std::uint64_t frames) override
 	{
 		const std::uint64_t n = std::min(frames, m_frames - m_cursor);

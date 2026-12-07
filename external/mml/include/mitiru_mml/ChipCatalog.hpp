@@ -1,14 +1,17 @@
 ﻿#pragma once
 /// @file ChipCatalog.hpp
 /// @brief チップの種類の一覧と、名前から種類、音色、チャンネルを引く表 (曲のテキストと ModernSong が共有する)
-/// @details 古いチップ (OPNA、OPM、OPL 系、SN76489、AY、NES) は makeDriver で Driver を作れる。
+/// @details 古いチップ (OPNA、OPM、OPL 系、SN76489、AY、NES、Game Boy、SCC、SID) は makeDriver で Driver を作れる。
 ///          現代的なチップ (synth、drums、sampler) は出力レートや SF2 を受けるので、ModernSong が作る。
 
 #include <mitiru_mml/Ay8910Driver.hpp>
+#include <mitiru_mml/GbApuDriver.hpp>
 #include <mitiru_mml/NesApuDriver.hpp>
 #include <mitiru_mml/OplDriver.hpp>
 #include <mitiru_mml/OpmDriver.hpp>
 #include <mitiru_mml/OpnaDriver.hpp>
+#include <mitiru_mml/SccDriver.hpp>
+#include <mitiru_mml/SidDriver.hpp>
 #include <mitiru_mml/Sn76489Driver.hpp>
 #include <mitiru_mml/SynthPatch.hpp>
 
@@ -41,6 +44,10 @@ enum class ChipKind
 	Synth,      ///< 減算シンセ (ModernSong が鳴らす)
 	Drums,      ///< ドラムシンセ (ModernSong が鳴らす)
 	Sampler,    ///< SF2 サンプラー (ModernSong が鳴らす)
+	GameBoy,    ///< Game Boy の APU (矩形波 2、波形メモリ、ノイズ)
+	Scc,        ///< Konami SCC (波形メモリ 5 声)
+	Sid,        ///< MOS 6581 (SID)
+	Sid8580,    ///< MOS 8580 (SID。フィルターのカットオフの曲線だけが 6581 と違う)
 };
 
 namespace chip_catalog
@@ -96,6 +103,10 @@ namespace chip_catalog
 		{"synth", ChipKind::Synth},
 		{"drums", ChipKind::Drums},
 		{"sampler", ChipKind::Sampler}, {"sample", ChipKind::Sampler}, {"sf2", ChipKind::Sampler},
+		{"gb", ChipKind::GameBoy}, {"gameboy", ChipKind::GameBoy}, {"dmg", ChipKind::GameBoy},
+		{"scc", ChipKind::Scc}, {"k051649", ChipKind::Scc}, {"scc+", ChipKind::Scc},
+		{"sid", ChipKind::Sid}, {"6581", ChipKind::Sid}, {"mos6581", ChipKind::Sid},
+		{"sid8580", ChipKind::Sid8580}, {"8580", ChipKind::Sid8580}, {"mos8580", ChipKind::Sid8580},
 	};
 	for (const auto& alias : ALIASES)
 	{
@@ -134,11 +145,35 @@ namespace chip_catalog
 	case ChipKind::Sn76489: return std::make_unique<Sn76489Driver>();
 	case ChipKind::Ay8910: return std::make_unique<Ay8910Driver>();
 	case ChipKind::Nes: return std::make_unique<NesApuDriver>();
+	case ChipKind::GameBoy: return std::make_unique<GbApuDriver>();
+	case ChipKind::Scc: return std::make_unique<SccDriver>();
+	case ChipKind::Sid: return std::make_unique<SidDriver>(SidModel::Mos6581);
+	case ChipKind::Sid8580: return std::make_unique<SidDriver>(SidModel::Mos8580);
 	case ChipKind::Synth:
 	case ChipKind::Drums:
 	case ChipKind::Sampler: return nullptr;
 	}
 	return nullptr;
+}
+
+/// @brief OPNA、OPM、OPL の Driver に、#fmvoice の音色の表を渡す。ほかの種類は何もしない
+inline void installFmVoices(ChipKind kind, ChipDriver& driver, const std::shared_ptr<const FmVoiceLibrary>& library)
+{
+	if (!library)
+	{
+		return;
+	}
+	switch (kind)
+	{
+	case ChipKind::OpnaFm:
+	case ChipKind::OpnaSsg:
+	case ChipKind::OpnaRhythm: static_cast<OpnaDriver&>(driver).setCustomVoices(library); break;
+	case ChipKind::Opm: static_cast<OpmDriver&>(driver).setCustomVoices(library); break;
+	case ChipKind::Opl:
+	case ChipKind::Opl2:
+	case ChipKind::Opl3: static_cast<OplDriver&>(driver).setCustomVoices(library); break;
+	default: break;
+	}
 }
 
 /// @brief チップごとの音色の数 (番号の上限)。音色の無い種類は 0
@@ -154,7 +189,11 @@ namespace chip_catalog
 	case ChipKind::Sn76489: return 2;
 	case ChipKind::Ay8910: return 3;
 	case ChipKind::Nes: return 4;
-	case ChipKind::Synth: return SYNTH_PRESET_COUNT;
+	case ChipKind::GameBoy: return 6;
+	case ChipKind::Scc: return SccDriver::WAVE_PRESETS;
+	case ChipKind::Sid:
+	case ChipKind::Sid8580: return SidDriver::PRESETS;
+	case ChipKind::Synth: return SYNTH_ALL_PRESET_COUNT;
 	case ChipKind::Sampler: return 128;
 	default: return 0;
 	}
@@ -220,6 +259,37 @@ namespace chip_catalog
 		}
 		return std::nullopt;
 	}
+	case ChipKind::GameBoy:
+	{
+		static constexpr std::array<std::string_view, 4> DUTY = {"duty50", "duty25", "duty12", "duty75"};
+		static constexpr std::array<std::string_view, 6> WAVES = {"triangle", "saw", "square", "pulse25", "sine", "organ"};
+		if (const auto duty = lookup(DUTY))
+		{
+			return duty;
+		}
+		if (text == "long")
+		{
+			return 0;
+		}
+		if (text == "short")
+		{
+			return 1;
+		}
+		return lookup(WAVES);
+	}
+	case ChipKind::Scc:
+	{
+		static constexpr std::array<std::string_view, 10> NAMES = {"sine", "triangle", "saw", "square", "pulse25",
+			"pulse12", "organ", "bass", "brass", "reed"};
+		return lookup(NAMES);
+	}
+	case ChipKind::Sid:
+	case ChipKind::Sid8580:
+	{
+		static constexpr std::array<std::string_view, 10> NAMES = {"pulse", "pulse25", "saw", "triangle", "noise",
+			"bass", "pad", "lead", "pluck", "brass"};
+		return lookup(NAMES);
+	}
 	case ChipKind::Synth:
 	{
 		const int index = synthPresetIndex(text);
@@ -248,6 +318,13 @@ namespace chip_catalog
 		if (text == "pulse2") return NesApuDriver::PULSE_2;
 		if (text == "triangle") return NesApuDriver::TRIANGLE;
 		if (text == "noise") return NesApuDriver::NOISE;
+	}
+	if (kind == ChipKind::GameBoy)
+	{
+		if (text == "pulse1") return GbApuDriver::PULSE_1;
+		if (text == "pulse2") return GbApuDriver::PULSE_2;
+		if (text == "wave") return GbApuDriver::WAVE;
+		if (text == "noise") return GbApuDriver::NOISE;
 	}
 	if (kind == ChipKind::Ay8910 && text.size() == 1 && text[0] >= 'a' && text[0] <= 'c')
 	{
@@ -283,6 +360,10 @@ struct ChannelRange
 	case ChipKind::Sn76489: return {0, Sn76489Driver::TONE_CHANNELS - 1};
 	case ChipKind::Ay8910: return {0, Ay8910Driver::CHANNELS - 1};
 	case ChipKind::Nes: return {NesApuDriver::PULSE_1, NesApuDriver::TRIANGLE};
+	case ChipKind::GameBoy: return {GbApuDriver::PULSE_1, GbApuDriver::WAVE};
+	case ChipKind::Scc: return {0, SccDriver::CHANNELS - 1};
+	case ChipKind::Sid:
+	case ChipKind::Sid8580: return {0, SidDriver::CHANNELS - 1};
 	case ChipKind::Synth:
 	case ChipKind::Drums:
 	case ChipKind::Sampler: break;

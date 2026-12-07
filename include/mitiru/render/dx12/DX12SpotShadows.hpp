@@ -24,6 +24,24 @@ dx12::Dx12ShadowMap m_spotShadowAtlas;
 std::array<SpotShadowView, kMaxSpotShadows> m_spotShadowViews{};   ///< endFrame で選んだ光の枠。同じ endFrame に焼く
 int m_spotShadowCount = 0;            ///< 直前の endFrame で選んだ枠の数
 bool m_spotShadowRequested = false;   ///< このフレームに影を落とすスポットが積まれた
+bool m_spotShadowAtlasFailed = false;
+bool m_spotShadowAtlasLate = false;   ///< このフレームの場面の表を書いた後にアトラスを作った
+
+/// スポットの影を使わないゲームでは 16 MiB を確保しない。アトラスの作成にはデバイスだけを使い、コマンドリストは使わない。
+/// 作成に失敗したら、毎フレーム 16 MiB の確保を試みないよう再試行せず、スポットは影なしで描く。
+void ensureSpotShadowAtlas()
+{
+	if (m_d3dDevice == nullptr || m_spotShadowAtlas.isInitialized() || m_spotShadowAtlasFailed) { return; }
+	if (!m_spotShadowAtlas.initialize(m_d3dDevice, kSpotShadowMapSize, kMaxSpotShadows))
+	{
+		m_spotShadowAtlas.destroy();
+		m_spotShadowAtlasFailed = true;
+		debug::warnOnce("dx12.spotShadow.atlas", "スポットの影のアトラスを GPU に確保できなかったので、スポットは影なしで描きます");
+		return;
+	}
+	// このフレームの場面の表は白で書いてあるので、影はアトラスを表に載せる次のフレームから落とす
+	m_spotShadowAtlasLate = m_sceneTableGpu.ptr != 0;
+}
 
 /// @brief 影の caster を記録するか (平行光の影か、このフレームか前フレームに影を落とすスポットがあるとき)
 [[nodiscard]] bool wantsShadowCasters() const noexcept
@@ -80,6 +98,19 @@ void renderSpotShadowPass(ID3D12GraphicsCommandList* cmd)
 void selectSpotShadows(DX12CbCluster& cb)
 {
 	for (auto& i : cb.spotShadowLight) { i = 0xFFFFFFFFu; }
+	if (!m_spotShadowAtlas.isInitialized())
+	{
+		m_spotShadowCount = 0;
+		m_spotShadowRequested = false;
+		return;
+	}
+	if (m_spotShadowAtlasLate)
+	{
+		// 頼んだフラグ (m_spotShadowRequested) は残し、次のフレームの描画で caster を記録させる
+		m_spotShadowAtlasLate = false;
+		m_spotShadowCount = 0;
+		return;
+	}
 	// m_lightSortScratch の先頭 visibleCount 個が、描画に使う光の元の番号 (並びは m_visibleLights と同じ)
 	std::array<std::pair<int, int>, kMaxSpotShadows> chosen{};   // (元の番号 = 提出順, 見える光の番号)
 	int count = 0;

@@ -42,6 +42,16 @@ public:
 		m_loopEnd = 0; // 既定はワンショット。ループは setLoop() で明示する。
 	}
 
+	/// @brief float のサンプルを設定する (24bit の SF2 や、16bit を超える WAV を、丸めずに持つ)。引数と効果は setSample と同じ
+	void setSampleFloat(std::vector<float> samples, float baseFreq, std::uint32_t sampleRate)
+	{
+		m_sample = std::move(samples);
+		m_baseFreq = baseFreq > 0.0f ? baseFreq : 440.0f;
+		m_sampleRate = sampleRate;
+		m_loopStart = 0;
+		m_loopEnd = 0;
+	}
+
 	/// @brief サステイン中にループする区間を設定する（未指定ならワンショット）。
 	void setLoop(std::size_t start, std::size_t end)
 	{

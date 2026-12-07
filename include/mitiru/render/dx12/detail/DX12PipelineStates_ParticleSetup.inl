@@ -14,6 +14,7 @@ ComPtr<ID3D12RootSignature>  m_particleDrawRS;
 ComPtr<ID3D12PipelineState>  m_particleStepPSO;
 ComPtr<ID3D12PipelineState>  m_particleAdditivePSO;
 ComPtr<ID3D12PipelineState>  m_particleAlphaPSO;
+ComPtr<ID3D12PipelineState>  m_particleAlphaOverPSO;   ///< oit を宣言しないときの半透明のパーティクル。並べ替えずに前乗せのアルファで重ねる
 ComPtr<ID3D12PipelineState>  m_particleReactivePSO;
 ComPtr<ID3D12PipelineState>  m_particleOpaquePSO;
 ComPtr<ID3D12DescriptorHeap> m_particleHeap;
@@ -127,6 +128,7 @@ void createParticlePipelines()
 	const auto vs = gfx::Dx12Shader::createVertexShader(src, "VSMain");
 	const auto add = gfx::Dx12Shader::createPixelShader(src, "PSAdditive");
 	const auto alpha = gfx::Dx12Shader::createPixelShader(src, "PSAlpha");
+	const auto alphaOver = gfx::Dx12Shader::createPixelShader(src, "PSAlphaOver");
 	const auto reactive = gfx::Dx12Shader::createPixelShader(src, "PSReactive");
 
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC pd = particlePsoDesc(vs, add);
@@ -150,6 +152,21 @@ void createParticlePipelines()
 	if (FAILED(m_d3dDevice->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(m_particleAlphaPSO.ReleaseAndGetAddressOf()))))
 	{
 		return false;
+	}
+
+	// 作れなければ、oit が無い間は半透明のパーティクルを描かない
+	pd = particlePsoDesc(vs, alphaOver);
+	auto& over = pd.BlendState.RenderTarget[0];
+	over.BlendEnable = TRUE;
+	over.SrcBlend = D3D12_BLEND_ONE;
+	over.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+	over.BlendOp = over.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+	over.SrcBlendAlpha = D3D12_BLEND_ZERO;
+	over.DestBlendAlpha = D3D12_BLEND_ONE;
+	over.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_RED | D3D12_COLOR_WRITE_ENABLE_GREEN | D3D12_COLOR_WRITE_ENABLE_BLUE;
+	if (FAILED(m_d3dDevice->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(m_particleAlphaOverPSO.ReleaseAndGetAddressOf()))))
+	{
+		m_particleAlphaOverPSO.Reset();
 	}
 
 	createParticleOpaquePso(vs, src);

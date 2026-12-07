@@ -22,6 +22,10 @@
 #include <string>
 #include <string_view>
 #include <utility>
+
+#ifdef MITIRU_HAS_LOTTIE
+#include <mitiru/ui_rml/RmlLottieElement.hpp>
+#endif
 #include <vector>
 
 #ifdef _WIN32
@@ -230,6 +234,9 @@ RmlRuntime::RmlRuntime()
 		PhraseElement::registerInstancer();
 		RubyElement::registerInstancer();
 		FastOutlineInstancer::registerInstancer();
+#ifdef MITIRU_HAS_LOTTIE
+		registerLottieElement();
+#endif
 		registerBinderElements();
 	}
 }

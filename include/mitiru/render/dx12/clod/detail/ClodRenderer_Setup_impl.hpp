@@ -16,8 +16,10 @@ inline bool ClodRenderer::initialize(ID3D12Device* device, UINT frameCount)
 	m_frameCount = frameCount;
 	if (device == nullptr || !checkCaps(device)) { return false; }
 	if (FAILED(device->QueryInterface(IID_PPV_ARGS(&m_device2)))) { return false; }
+	// 走査のキューと可視リスト (76 MiB) は最初のモデルを読んだときに作る (addModel)。
+	// 宣言しない旧体制は clod を使わないゲームでも初期化するので、ここで作ると全員が払う
 	if (!createRootSignature() || !createPipelines() || !createCommandSignatures() ||
-	    !createPersistentBuffers())
+	    !m_ring.initialize(m_device, m_frameCount, 512 * 1024))
 	{
 		return false;
 	}
@@ -270,13 +272,20 @@ inline bool ClodRenderer::createPersistentBuffers()
 	m_bStats = makeBuffer(48, D3D12_HEAP_TYPE_DEFAULT, kUavState, kUav);
 	m_bQueueA = makeBuffer(static_cast<uint64_t>(kClodQueueCap) * 8, D3D12_HEAP_TYPE_DEFAULT, kUavState, kUav);
 	m_bQueueB = makeBuffer(static_cast<uint64_t>(kClodQueueCap) * 8, D3D12_HEAP_TYPE_DEFAULT, kUavState, kUav);
-	if (!m_bInstVis || !m_bVisListHw || !m_bVisListSw || !m_bMarked || !m_bCounters ||
-	    !m_bIndArgs || !m_bStats || !m_bQueueA || !m_bQueueB)
+	if (persistentBuffersReady()) { return true; }
+	// 一部だけ残すと、次のモデルが残った方を見て作った物と思い込み、無いバッファを記録する
+	for (gfx::GpuResource* b : { &m_bInstVis, &m_bVisListHw, &m_bVisListSw, &m_bMarked, &m_bCounters,
+	                             &m_bIndArgs, &m_bStats, &m_bQueueA, &m_bQueueB })
 	{
-		return false;
+		b->Reset();
 	}
-	// CB ×2 slot + instance / mesh table で 1 フレーム 256KB あれば足りる
-	return m_ring.initialize(m_device, m_frameCount, 512 * 1024);
+	return false;
+}
+
+inline bool ClodRenderer::persistentBuffersReady() const noexcept
+{
+	return m_bInstVis && m_bVisListHw && m_bVisListSw && m_bMarked && m_bCounters &&
+	       m_bIndArgs && m_bStats && m_bQueueA && m_bQueueB;
 }
 
 inline void ClodRenderer::ensureScreenResources(uint32_t width, uint32_t height)
@@ -389,6 +398,13 @@ inline int ClodRenderer::addModel(const std::string& path, const std::optional<s
 {
 	if (const auto it = m_registry.find(path); it != m_registry.end()) { return it->second; }
 	int idx = -1;
+	if (blob && !persistentBuffersReady() && !createPersistentBuffers())
+	{
+		debug::warnOnce("clod.buffers", "仮想ジオメトリの作業用のバッファを GPU に確保できずモデル " + path +
+			" を描けないので、VRAM の空きを確かめてください");
+		m_registry.emplace(path, -1);
+		return -1;
+	}
 	if (blob)
 	{
 		const size_t slash = path.find_last_of("/\\");

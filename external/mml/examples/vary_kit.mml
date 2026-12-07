@@ -1,0 +1,29 @@
+; 繰り返す音を毎回少し変える Xvary の例。Xvary=<%> は、そのトラックの音を発音ごとに変える
+; drums は発音ごとに音程、減衰、明るさ、アタックを、synth は発音ごとの音程のずれと、ゆっくりした音程とカットオフの揺れを変える。
+; 同じ曲は何度描いても同じ音になる。Xvary=0 か、書かなければ、音は変わらない。ModernSongScript で読む
+#tempo 100
+#limiter ceiling=-1 release=90
+#tail 1.5
+#group drums gain=1
+#group bass gain=-2
+#group keys gain=-4
+#duck target=bass,keys by=kick depth=-5 attack=4 release=150
+
+; キックは少しだけ。拍の軸を崩さない
+#track kick chip=drums drum=kick group=drums
+O4 Xvary=15 L4 [CCCC]8
+
+; スネアのまわりのハイハットは大きく変える。同じ 16 分音符が、コピーに聞こえない
+#track hat chip=drums drum=hat group=drums
+O4 Xvary=60 L16 [C C C C C C C C]32
+
+#track snare chip=drums drum=snare group=drums
+O4 Xvary=30 L4 [RCRC]8
+
+; ベースは発音ごとに音程が 10 セントほど動き、カットオフがゆっくり動く
+#track bass chip=synth voice=saw-bass group=bass
+O2 Xvary=35 L8 [C C >C< C C >C< C C]4 [A- A- >A-< A- A- >A-< A- A-]4
+
+; アルペジオは Xvary=50 の音程のずれで、人が弾くピッチのゆらぎになる
+#track arp chip=synth voice=pluck group=keys send=reverb:30
+O4 Xvary=50 Xarp=up Xarprate=16 Xarpgate=60 L1 'CE-G' 'CE-G' 'A-CE-' 'A-CE-' 'E-GB-' 'E-GB-' 'B-DF' 'B-DF'

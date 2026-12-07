@@ -9,7 +9,7 @@ cmake_policy(SET CMP0091 NEW)
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/VcpkgPwshFix.cmake)
 
 project(MitiruEngine
-	VERSION 0.54.0
+	VERSION 0.55.0
 	DESCRIPTION "C++ ゲームエンジン"
 	LANGUAGES CXX
 )
@@ -257,8 +257,9 @@ if(NOT EMSCRIPTEN)
 	target_include_directories(miniaudio_impl PUBLIC
 		$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/external>
 	)
-	# Vorbis は stb_vorbis (external/stb/stb_vorbis.c) を miniaudio に組み込んで復号する
+	# Vorbis は stb_vorbis を miniaudio に組み込んで復号する。宣言は external/stb、実装は MitiruMML の stb_vorbis (SF3 の展開と共用)
 	target_include_directories(miniaudio_impl PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/external/stb)
+	target_link_libraries(miniaudio_impl PUBLIC stb_vorbis)
 	# PulseAudio / ALSA / JACK は miniaudio が実行時に dlopen する (リンク時の libpulse などは不要)
 	if(UNIX AND NOT APPLE)
 		target_link_libraries(miniaudio_impl PUBLIC ${CMAKE_DL_LIBS} pthread m)
@@ -469,6 +470,8 @@ endif()
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/MitiruSteamAudio.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/MitiruSteamworks.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/MitiruAccessKit.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/MitiruManifold.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/MitiruSvtAv1.cmake)
 
 find_package(glfw3 3.3 QUIET)
 if(NOT glfw3_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/glfw/CMakeLists.txt")

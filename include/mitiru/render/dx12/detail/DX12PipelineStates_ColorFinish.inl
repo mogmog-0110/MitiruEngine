@@ -1,6 +1,6 @@
 // Renderer3D_DX12 のクラス本体の断片。DX12PipelineStates.hpp から include される
 //
-// 色の仕上げ (LUT・ビネット・フィルムグレイン、ColorLook.hpp)。3D の後処理の最後 (AA とアップスケールの後、当たりの演出と
+// 色の仕上げ (LUT・ビネット・フィルムグレイン・palette、ColorLook.hpp)。3D の後処理の最後 (AA とアップスケールの後、当たりの演出と
 // HUD の前) に、出力の大きさのバックバッファをコピーへ取って全画面で書き戻す。宣言 (assets/color_looks.json) が無いゲームと、
 // SceneLook::colorLut が 0 のフレームは、PSO もコピーも作らず何もしないので、既定の絵は今までと同じ画素になる。
 // グレインを AA の後に置くのは、TAA の履歴と FXAA が細かい粒をならして消すから。
@@ -42,6 +42,21 @@ void applyColorLut(std::uint8_t number)
 	m_colorLookNumber = number;
 }
 
+/// @brief host の --color-look。0 以外なら、ゲームの SceneLook::colorLut に関わらずこの番号を掛ける。ゲームを作り直さずに
+///        look を試すための口で、宣言に無い番号は知らせて無視する
+void setHostColorLook(int number)
+{
+	m_hostColorLook = 0;
+	if (number <= 0) { return; }
+	features::use(features::Feature::ColorLut);
+	if (m_colorLooks.find(number) == nullptr)
+	{
+		::mitiru::render::detail::warnColorLutMissing(m_colorLooks.empty());
+		return;
+	}
+	m_hostColorLook = number;
+}
+
 private:
 
 ColorLookSet                          m_colorLooks;
@@ -50,6 +65,7 @@ ComPtr<ID3D12RootSignature>           m_colorFinishRS;
 ComPtr<ID3D12PipelineState>           m_colorFinishPSO;
 ComPtr<ID3D12DescriptorHeap>          m_colorFinishHeap;   ///< frame slot ごとに {コピー, LUT} の 2 枚
 int                                   m_colorLookNumber = 0;
+int                                   m_hostColorLook = 0;
 std::uint32_t                         m_colorFinishSeed = 0;
 
 static constexpr UINT kColorFinishDescriptors = 2;
@@ -58,14 +74,17 @@ void createColorFinishPipeline()
 {
 	if (!m_outlinePostVS) { return; }
 	D3D12_DESCRIPTOR_RANGE range = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, kColorFinishDescriptors, 0, 0, 0};
-	D3D12_ROOT_PARAMETER p[2] = {};
+	D3D12_ROOT_PARAMETER p[3] = {};
 	p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
 	p[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 	p[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
 	p[1].DescriptorTable = {1, &range};
 	p[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	p[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+	p[2].Descriptor.ShaderRegister = 1;
+	p[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 	D3D12_ROOT_SIGNATURE_DESC rd = {};
-	rd.NumParameters = 2;
+	rd.NumParameters = 3;
 	rd.pParameters = p;
 	D3D12_DESCRIPTOR_HEAP_DESC hd = {};
 	hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
@@ -132,13 +151,13 @@ void writeColorFinishViews(UINT slot, const dx12::Dx12Texture2D* lut, ID3D12Reso
 }
 
 /// @brief このフレームに仕上げを掛けるか。applyColorLut が番号を覚え、PSO があるときだけ true
-[[nodiscard]] bool colorFinishWanted() const noexcept { return m_colorLookNumber != 0 && m_colorFinishPSO; }
+[[nodiscard]] bool colorFinishWanted() const noexcept { return (m_colorLookNumber != 0 || m_hostColorLook != 0) && m_colorFinishPSO; }
 
 /// @brief アップスケールの後に呼ぶ。バックバッファ (RENDER_TARGET) をコピーて仕上げを掛け、書き戻す。コピーは当たりの演出と共有する
 ///        (順に使うだけで、どちらも休んでいるときは PIXEL_SHADER_RESOURCE に戻してある)
 void drawColorFinishPass()
 {
-	const int number = m_colorLookNumber;
+	const int number = (m_hostColorLook != 0) ? m_hostColorLook : m_colorLookNumber;
 	m_colorLookNumber = 0;
 	const ColorLookSpec* spec = m_colorLooks.find(number);
 	auto* bb = (m_device != nullptr) ? m_device->currentBackBuffer() : nullptr;
@@ -150,14 +169,19 @@ void drawColorFinishPass()
 		return;
 	}
 	const std::size_t index = static_cast<std::size_t>(number - 1);
+	// host の番号は applyColorLut を通らないので、LUT の転送をここで積む (開いているリストの、コピーより前)
+	if (m_hostColorLook != 0) { uploadColorLutIfNeeded(index); }
 	const dx12::Dx12Texture2D* lutTex = (index < m_colorLutTextures.size() && m_colorLutTextures[index].isReady())
 		? &m_colorLutTextures[index] : nullptr;
 	const ColorLutImage* lutImage = (lutTex != nullptr) ? &m_colorLooks.luts[index] : nullptr;
 	struct alignas(256) PaddedCb { ColorFinishCb cb; };
 	PaddedCb padded{makeColorFinishCb(*spec, lutImage, static_cast<int>(bbDesc.Width), static_cast<int>(bbDesc.Height), m_colorFinishSeed)};
-	if (!colorFinishActive(padded.cb) || !ensureHitFeelCopy(bbDesc)) { return; }
+	if ((!colorFinishActive(padded.cb) && !paletteFinishActive(spec->palette)) || !ensureHitFeelCopy(bbDesc)) { return; }
 	const auto c = m_uploadRing.upload(&padded, sizeof(padded), 256);
-	if (!c.valid()) { return; }
+	// root の CBV は大きさを持たないので、cbuffer の読める範囲を 256 byte 単位で確保しておく
+	const auto pal = m_uploadRing.allocate((sizeof(PaletteFinishCb) + 255u) & ~UINT64{255u}, 256);
+	if (!c.valid() || !pal.valid()) { return; }
+	std::memcpy(pal.cpuPtr, &spec->palette, sizeof(PaletteFinishCb));
 	copyBackBufferForHitFeel(bb->nativeResource());
 
 	const UINT slot = m_frameCursor % FRAME_COUNT;
@@ -179,6 +203,7 @@ void drawColorFinishPass()
 	cl->SetDescriptorHeaps(1, heaps);
 	cl->SetGraphicsRootConstantBufferView(0, c.gpuAddr);
 	cl->SetGraphicsRootDescriptorTable(1, gpu);
+	cl->SetGraphicsRootConstantBufferView(2, pal.gpuAddr);
 	cl->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	cl->IASetVertexBuffers(0, 0, nullptr);
 	cl->DrawInstanced(3, 1, 0, 0);

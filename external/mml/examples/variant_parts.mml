@@ -1,0 +1,40 @@
+; #variant と #part の例。8 小節 (ここでは 2 小節) の部品の候補を並べ、種から決まる順に選んでつなぐ。同じ種からは同じ並びになる
+; 部品の最後の和音が V で終わる設計 (近藤浩治の時オカ) に合わせて、next で、どの部品の次にどれを選べるかを書く。
+; seed= はゲームが ModernSong::setVariantSeed で替えられる。ストリームは ModernSongStream (有限) か VariantStream (終わりなし)
+#tempo 120
+#limiter ceiling=-1 release=90
+#tail 1.5
+#variant seed=5 count=6 first=intro last=outro repeat=off
+#group melody gain=-2
+#group bass gain=-3
+
+; 導入: I で始まり V で終わる。次は a か b
+#part intro weight=0 next=a,b
+#track lead chip=synth voice=tri-lead group=melody send=reverb:20
+O5 L4 C E G E | D F A F
+#track bass chip=synth voice=saw-bass group=bass
+O3 L2 C C G G
+
+#part a weight=3 next=b,c,outro
+#track lead
+O5 L4 E G >C< G | F A >D< A
+#track bass
+O3 L2 C G F G
+
+#part b weight=2 next=a,c,outro
+#track lead
+O5 L4 G E D C | B G A B
+#track bass
+O3 L2 E A D G
+
+#part c weight=1 next=a,b,outro
+#track lead
+O5 L2 A G | F D
+#track bass
+O2 L1 A G
+
+#part outro weight=0
+#track lead
+O5 L1 C
+#track bass
+O3 L1 C

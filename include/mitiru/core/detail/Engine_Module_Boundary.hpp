@@ -107,24 +107,21 @@ MITIRU_INLINE const char* mitiru::Engine::moduleRenderNeedsText() const
 
 MITIRU_INLINE void mitiru::Engine::refreshRenderNeedsAfterReload()
 {
-	// 最初の DLL が宣言を出していなければ旧体制で、全部を作ってある。新しい DLL が宣言を持っていても、作った物は手放せない
+	// 呼び出し側が宣言を決めた実行は DLL を見ない。export の無い DLL は空の宣言と同じで、作った物は減らさない
 	if (!m_renderNeedsFromModule || !m_renderer3D) { return; }
-	const char* text = moduleRenderNeedsText();
-	if (text == nullptr)
-	{
-		// 宣言を持たない DLL に替わったら旧体制として扱い、全部の機能を作る
-		if (!m_config.renderNeeds) { return; }
-		m_config.renderNeeds.reset();
-		render::features::RenderNeeds all;
-		all.declaredMode = true;
-		all.declared.set();
-		render::applyRenderNeeds(*m_renderer3D, all);
-		return;
-	}
+	const char* raw = moduleRenderNeedsText();
+	const std::string text = raw != nullptr ? raw : "";
 	if (m_config.renderNeeds && *m_config.renderNeeds == text) { return; }
-	m_config.renderNeeds = std::string(text);
+	const bool hadLight2d =
+		render::features::resolveRenderNeeds(m_config.renderNeeds, env::value("MITIRU_RENDER_NEEDS")).needs.wants(render::features::Feature::Light2d);
+	m_config.renderNeeds = text;
 	const render::features::ResolvedNeeds needs =
 		render::features::resolveRenderNeeds(m_config.renderNeeds, env::value("MITIRU_RENDER_NEEDS"));
+	// 2D の光の資源は 2D の pipeline を作るときに決まり、入れ替えでは足せない
+	if (!hadLight2d && needs.needs.wants(render::features::Feature::Light2d))
+	{
+		console::notice("light_2d は起動し直すと効きます");
+	}
 	// no_3d で始めた実行には 3D の層が無い。後から 3D を使う宣言に替わっても作れないので、起動し直す理由を伝える
 	if (dynamic_cast<render::NoWorld3DRenderer*>(m_renderer3D.get()) != nullptr && !needs.needs.without3D())
 	{

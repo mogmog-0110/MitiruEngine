@@ -1,0 +1,16 @@
+; Game Boy の APU (chip=gb) の例。矩形波 2 声、波形メモリの低音、ノイズ。ch= は pulse1、pulse2、wave、noise
+; 矩形波の voice は duty50、duty25、duty12、duty75。波形は triangle、saw、square、pulse25、sine、organ。ノイズは long、short
+#tempo 128
+#tail 1.0
+
+#track lead chip=gb ch=pulse1 voice=duty25 pan=left vol=13
+O5 L8 A >C E C< A >C E C<  F A >C A< F A >C A<  E G >C G< E G >C G<  G B >D B< G B >D B<  L1 A
+
+#track harmony chip=gb ch=pulse2 voice=duty50 pan=right vol=8
+O4 L8 R E R E R E R E  R F R F R F R F  R E R E R E R E  R D R D R D R D  L1 R
+
+#track bass chip=gb ch=wave voice=triangle vol=15
+O2 L4 A A A A F F F F C C C C G G G G L1 A
+
+#track hat chip=gb ch=noise voice=short vol=7
+O4 L8 [C R]16 L1 R

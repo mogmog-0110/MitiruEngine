@@ -52,6 +52,10 @@ public:
 			return;
 		}
 
+		if (id == modern_param::GLIDE)
+		{
+			m_glideMs = to;
+		}
 		int from = (cmd.extra2 == modern_param::FROM_CURRENT) ? lastValue(*info) : cmd.extra2;
 		from = std::clamp(from, info->minValue, info->maxValue);
 		if (cmd.duration <= 0)
@@ -132,6 +136,18 @@ public:
 			emit(at, SeqEventType::NoteOn, channel, clampKey(pattern[index]), volume, 0);
 			emit(at + on, SeqEventType::NoteOff, channel, 0, 0, 0);
 		}
+	}
+
+	/// @brief Xglide が 0 より大きい (レガートとポルタメントを、音程の移動で表す)
+	[[nodiscard]] bool glideOn() const noexcept
+	{
+		return m_glideMs > 0;
+	}
+
+	/// @brief アルペジエーターが入っている
+	[[nodiscard]] bool arpOn() const noexcept
+	{
+		return m_arpMode != 0;
 	}
 
 	/// @brief 音符の発音の長さ (tick)。Q8 は従来と同じく 1 tick 短く、Q が小さいほど短い
@@ -224,6 +240,7 @@ private:
 	int m_arpRate = 16;
 	int m_arpOctaves = 1;
 	int m_arpGate = 70;
+	int m_glideMs = 0;
 	std::map<int, int> m_last;
 };
 

@@ -54,6 +54,8 @@ struct ChipSongParseResult
 	std::vector<ChipTrackDecl> tracks;
 	std::vector<std::string> errors;    ///< 読めなかった行の説明
 	std::vector<std::string> ignored;   ///< 読み飛ばした `#` の行
+	std::shared_ptr<const FmVoiceLibrary> fmVoices; ///< #fmvoice の音色 (無ければ空)
+	std::shared_ptr<const Tuning> tuning;           ///< #tuning の音律 (無ければ空)
 };
 
 /// @brief 組み立てた結果
@@ -74,12 +76,23 @@ class ChipSong
 {
 public:
 	/// @brief テキストを `#track` の宣言の並びに読む (チップはまだ作らない)
-	[[nodiscard]] static ChipSongParseResult parse(std::string_view text)
+	/// @param songDirectory #tuning の scl= と kbm= の相対パスを、作業ディレクトリのあとに探す、曲のファイルの置き場
+	[[nodiscard]] static ChipSongParseResult parse(std::string_view text, std::string_view songDirectory = {})
 	{
-		SongTextResult read = SongText::parse(text);
+		SongTextResult read = SongText::parse(text, songDirectory);
 		ChipSongParseResult result;
 		result.tracks = std::move(read.tracks);
 		result.errors = std::move(read.errors);
+		result.tuning = read.tuning;
+		if (!read.fmVoices.empty())
+		{
+			result.fmVoices = read.fmVoices.library();
+		}
+		if (read.variant.defined)
+		{
+			result.errors.push_back(SongText::prefix(std::max(read.variant.line, 1))
+				+ "#variant と #part は ChipSong では使えません (ModernSongScript で読んでください)");
+		}
 		for (const auto& directive : read.directives)
 		{
 			result.ignored.push_back(directive.text);
@@ -116,9 +129,16 @@ public:
 				continue;
 			}
 			const int group = chipGroup(t.kind);
+			if (t.dcBlockHz > 0.0)
+			{
+				result.errors.push_back(SongText::prefix(t.line) + "dcblock= は ModernSongScript で読む曲だけに書けます");
+				continue;
+			}
 			if (chipIndex[static_cast<std::size_t>(group)] < 0)
 			{
-				chipIndex[static_cast<std::size_t>(group)] = sequencer->addChip(makeDriver(t.kind));
+				std::unique_ptr<ChipDriver> driver = makeDriver(t.kind);
+				installFmVoices(t.kind, *driver, parsed.fmVoices);
+				chipIndex[static_cast<std::size_t>(group)] = sequencer->addChip(std::move(driver));
 			}
 			const int chip = chipIndex[static_cast<std::size_t>(group)];
 			auto& used = usedChannels[static_cast<std::size_t>(group)];
@@ -149,7 +169,7 @@ public:
 				}
 				else
 				{
-					sequencer->addTrack(chip, channel, mml, t.voice);
+					sequencer->addTrack(chip, channel, mml, t.voice, t.tuned ? parsed.tuning : nullptr);
 				}
 			}
 			catch (const std::invalid_argument& e)

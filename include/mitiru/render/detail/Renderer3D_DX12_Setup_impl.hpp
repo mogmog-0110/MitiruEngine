@@ -77,8 +77,7 @@ inline void Renderer3D_DX12::initialize(gfx::Dx12Device* device, const Config& c
 	{
 		throw std::runtime_error("DX12 Dx12ShadowMap (far cascade) initialize failed");
 	}
-	// 影を落とすスポットのアトラス。作れなければスポットは影なしで描く (場面の表は白で埋める)
-	(void)m_spotShadowAtlas.initialize(m_d3dDevice, kSpotShadowMapSize, kMaxSpotShadows);
+	// 影を落とすスポットのアトラス (16 MiB) は、スポットが初めて影を頼んだときに作る (ensureSpotShadowAtlas)
 	if (pointShadowDeclared()) { (void)createPointShadowAtlas(); }
 
 	mitiru::debug::boottrace::mark("r3d_compile_shaders");
@@ -496,7 +495,9 @@ inline void Renderer3D_DX12::rebuildViewportResources()
 	m_occlusionResolveRtvHeap.Reset();
 	for (auto& rb : m_occlusionReadback) { rb.Reset(); }
 	for (auto& pending : m_occlusionReadbackPending) { pending = false; }
-	createOcclusionResolveResources();
+	// PSO が初期化で作れなかったときは、前と同じくここで作り直しを試す (後半は ON のときだけ作る)
+	if (!m_occlusionResolvePSO) { createOcclusionResolveResources(); }
+	else if (m_occlusionCullingEnabled) { createOcclusionResolveTargets(); }
 	/// 色コピーバッファ (backbuffer サイズ) + モード 3/4 SRV ヒープを再生成する
 	m_colorCopyBuffer.Reset();
 	m_colorEdgeSRVHeap.Reset();
@@ -528,6 +529,9 @@ inline void Renderer3D_DX12::destroy()
 	m_frameTempResources.clear();
 	for (auto& v : m_perFrameTempResources) v.clear();
 	m_graphicsCmdList.Reset();
+	m_spotShadowAtlas.destroy();
+	m_spotShadowAtlasFailed = false;
+	m_spotShadowAtlasLate = false;
 
 	for (uint32_t i = 0; i < FRAME_COUNT; ++i)
 	{

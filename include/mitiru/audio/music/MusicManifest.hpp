@@ -71,6 +71,7 @@ struct MusicTransition
 	float     fadeOutSec = 0.0f;
 	float     fadeInSec = 0.0f;
 	int       via = -1;   ///< 間に 1 回だけ挟む区間 (-1 = 挟まない)
+	bool      keepPosition = false;  ///< 移り先を頭からでなく、今の区間で鳴っている拍の位置から鳴らす (同じ曲の別の版へ替えるとき)
 };
 
 /// @brief 曲の上に重ねる短いフレーズ

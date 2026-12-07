@@ -6,7 +6,10 @@
 ///          ディザ位相は低解像テクセル基準（floor(uv*texSize)）にして、網点を内部解像度の
 ///          ピクセルグリッドに揃える（拡大後もチャンキーな網点に見える）。
 
+#include <cstdint>
 #include <string_view>
+
+#include <mitiru/render/BlueNoise.hpp>
 
 namespace mitiru::render::lofi
 {
@@ -24,8 +27,11 @@ struct LoFiParamsCB
 	                                    ///<        0 = ニアレストの硬いピクセル
 	float viFilter = 0.0f;              ///< 映像出力段の de-dither + divot（>0.5 で ON、拡大はニアレスト固定）
 	float gamma = 1.0f;                 ///< 出力ガンマ（1 で素通し）
-	float _pad2 = 0.0f;
+	float ditherPattern = 0.0f;         ///< 0 = 4x4 Bayer、1 = blue-noise (noise を読む)
+	std::uint32_t noise[kBlueNoiseCells / 2] = {};   ///< packBlueNoise の値。blue-noise のときだけ埋める
 };
+
+static_assert(sizeof(LoFiParamsCB) == 48 + kBlueNoiseCells * 2, "HLSL の Params と並びを合わせる");
 
 /// @brief フルスクリーン三角形 VS（SV_VertexID で頂点バッファ不要）。
 constexpr std::string_view LOFI_VS = R"hlsl(
@@ -49,7 +55,8 @@ cbuffer Params : register(b0)
 {
 	float texW; float texH; float bitsR; float bitsG;
 	float bitsB; float ditherStrength; float doQuantize; float doDither;
-	float soft; float viFilter; float gamma; float _pad2;
+	float soft; float viFilter; float gamma; float ditherPattern;
+	uint4 Noise[128];
 };
 
 struct PSIn { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -75,12 +82,28 @@ float bayerAt(int2 p)
 	return (BAYER[(p.y & 3) * 4 + (p.x & 3)] + 0.5) / 16.0 - 0.5;
 }
 
+// BlueNoise.hpp の packedBlueNoiseThreshold と同じ引き方。1 語に rank 2 個
+float blueNoiseAt(int2 p)
+{
+	uint i = (uint(p.y) & 31u) * 32u + (uint(p.x) & 31u);
+	uint4 q = Noise[i >> 3];
+	uint lane = (i >> 1) & 3u;
+	uint word = (lane == 0u) ? q.x : ((lane == 1u) ? q.y : ((lane == 2u) ? q.z : q.w));
+	uint rank = ((i & 1u) != 0u) ? (word >> 16) : (word & 0xffffu);
+	return (float(rank) + 0.5) / 1024.0 - 0.5;
+}
+
+float ditherAt(int2 p)
+{
+	return (ditherPattern > 0.5) ? blueNoiseAt(p) : bayerAt(p);
+}
+
 float3 quantTexel(int2 p, float2 invTex)
 {
 	// テクセル中心を POINT サンプルし、そのテクセルのディザ位相で量子化する
 	float2 uv = (float2(p) + 0.5) * invTex;
 	float3 c = src.Sample(samp, uv).rgb;
-	float bn = (doDither > 0.5) ? bayerAt(p) : 0.0;
+	float bn = (doDither > 0.5) ? ditherAt(p) : 0.0;
 	if (doQuantize > 0.5)
 	{
 		c.r = qch(c.r, bitsR, bn, ditherStrength);

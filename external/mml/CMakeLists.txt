@@ -38,6 +38,14 @@ if(MSVC)
 	target_compile_options(vgsound_emu_nes PRIVATE /W0 /FS)
 endif()
 
+# stb_vorbis v1.25 (パブリックドメイン)。SF3 (Ogg Vorbis で圧縮した SF2) の展開に使う。.c を C++ としてコンパイルする (emu76489 と同じ理由)
+add_library(stb_vorbis STATIC external/stb_vorbis/stb_vorbis.c)
+set_source_files_properties(external/stb_vorbis/stb_vorbis.c PROPERTIES LANGUAGE CXX)
+target_compile_features(stb_vorbis PUBLIC cxx_std_17)
+if(MSVC)
+	target_compile_options(stb_vorbis PRIVATE /W0 /FS)
+endif()
+
 add_library(mitiru_mml INTERFACE)
 add_library(mitiru_mml::mitiru_mml ALIAS mitiru_mml)
 target_include_directories(mitiru_mml INTERFACE
@@ -45,7 +53,7 @@ target_include_directories(mitiru_mml INTERFACE
 	$<INSTALL_INTERFACE:include>
 )
 target_compile_features(mitiru_mml INTERFACE cxx_std_20)
-target_link_libraries(mitiru_mml INTERFACE ymfm emu76489 vgsound_emu_nes)
+target_link_libraries(mitiru_mml INTERFACE ymfm emu76489 vgsound_emu_nes stb_vorbis)
 # BOM の無い UTF-8 のヘッダー (日本語のコメントを含む) を、既定のコードページ (日本語 Windows なら 932) で読まないため
 if(MSVC)
 	target_compile_options(mitiru_mml INTERFACE /utf-8)

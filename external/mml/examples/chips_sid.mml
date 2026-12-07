@@ -1,0 +1,13 @@
+; SID (chip=sid が 6581、chip=sid8580 が 8580) の例。3 声。voice は pulse、pulse25、saw、triangle、noise、bass、pad、lead、pluck、brass
+; bass と brass はフィルターを通る。フィルターは 3 声で 1 つで、あとから選んだ voice の設定が効く
+#tempo 120
+#tail 1.2
+
+#track lead chip=sid voice=lead vol=13
+O5 L8 A >C E C< A >C E C<  F A >C A< F A >C A<  E G >C G< E G >C G<  G B >D B< G B >D B<  L1 A
+
+#track bass chip=sid voice=bass vol=15
+O2 L8 [A A R A]2 [F F R F]2 [C C R C]2 [G G R G]2 L1 A
+
+#track hat chip=sid voice=noise vol=9
+O6 L8 [C R]16 L1 R

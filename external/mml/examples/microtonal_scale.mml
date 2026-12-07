@@ -1,0 +1,27 @@
+; 微分音の例。#tuning で 12 平均律をやめて、倍音 8〜14 の純正律 (7 つの度数。13/8 と 11/8 は 12 平均律から約 40〜49 cent ずれる) にする
+; 度数 0 は A4 = 440 Hz (鍵 69)。鍵 69 + d が度数 d なので、N<鍵> で度数を直接書く (N69 = 440 Hz、N72 = 605 Hz、N74 = 715 Hz)
+; 和音 'CEG' の声は、声ごとに別の音程になる (別のトラックに分ける必要はない)。ドラムには掛からない。ModernSongScript で読む
+#tempo 100
+#limiter ceiling=-1 release=90
+#tail 2.0
+#tuning 0 9/8 5/4 11/8 3/2 13/8 7/4 2/1 tonic=69
+#group drums gain=0
+#group pad gain=-6
+#group lead gain=-2
+
+#fmvoice name=glass chip=opm algo=4 fb=3 pan=right vel=3 velmod=2 op1=tl:22,ar:31,d1r:10,mul:7 op2=tl:0,ar:31,d1r:6,rr:6,mul:1 op3=tl:127 op4=tl:127
+
+#track kick chip=drums drum=kick group=drums
+O4 L4 [CRCR]4
+
+; 動機の度数 0 3 5 3 1 -1 (鍵 69 72 74 72 70 68)
+#track lead chip=synth voice=tri-lead group=lead send=reverb:25
+L8 [N69 N72 N74 N72 N70 N68 R R]2 N69,1
+
+; 同じ動機を 1 周期上で、OPM の FM 音色 glass で
+#track bell chip=opm voice=glass group=lead
+L8 [R R R R N81 N84 N86 N84]2 N81,1
+
+; 和音のパッド。和音の音 (C E G の鍵 60 64 67) も、音律の度数になり、声ごとに別の音程で鳴る
+#track pad chip=synth voice=pad group=pad
+O3 L1 'CEG' 'DFA' 'CEG' 'DFA'

@@ -1,0 +1,25 @@
+; 名前を付けたリバーブを送りごと、グループごとに使い分ける例。hall は合成 IR の畳み込み (ファイルは要らない)、room は短い部屋、plate はリードだけ
+#tempo 96
+#tail 4.0
+#limiter ceiling=-1 release=90
+#reverb name=hall type=conv preset=hall rt60=2.4 predelay=24 hpf=170 lpf=9000 wet=0.32 duck=-5 duckrelease=300
+#reverb name=room type=conv preset=room predelay=4 hpf=200 wet=0.28
+#reverb name=plate type=plate predelay=8 hpf=220 lpf=12000 wet=0.3
+#duck target=bass,pad by=kick depth=-7 attack=3 release=170
+#group pad gain=-4 send=hall:45
+#group drums send=room:22
+
+#track kick chip=drums drum=kick group=drums
+O4 L4 [C C C C]4
+
+#track snare chip=drums drum=snare group=drums send=room:40
+O4 L4 [R C R C]4
+
+#track bass chip=synth voice=sub-bass group=bass
+O2 L8 [C C >C< C C C G C]2 [A- A- >A-< A- A- A- E- A-]2
+
+#track pad chip=synth voice=pad group=pad
+O4 L1 'CE-G' 'A-CE-'
+
+#track lead chip=synth voice=pluck group=lead send=plate:40,hall:20
+O5 L8 R1 R4 G E- G >C4.< B-4 G4 R4 E-4 G A- G E- C R4

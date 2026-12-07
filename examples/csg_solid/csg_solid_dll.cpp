@@ -78,3 +78,4 @@ MITIRU_REFLECT_AUTO(CsgSolidChapter);
 
 MITIRU_ASSERT_NO_PADDING(CsgSolidChapter);
 MITIRU_GAME(CsgSolidChapter);
+MITIRU_RENDER_NEEDS("sky_atmosphere,splat_live2d");

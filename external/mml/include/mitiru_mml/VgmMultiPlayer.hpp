@@ -205,7 +205,13 @@ public:
 	/// @brief 全体を描いて float ステレオ (44100 Hz) で返す
 	/// @param loopCount 曲を何回流すか。2 以上はループ位置があるときだけ意味がある
 	/// @param maxSeconds 描く長さの上限 (秒)。0 以下なら MAX_RENDER_SECONDS
-	[[nodiscard]] StereoBuffer render(int loopCount = 1, float maxSeconds = 0.0f, const Options& options = Options{}) const
+	[[nodiscard]] StereoBuffer render(int loopCount = 1, float maxSeconds = 0.0f) const
+	{
+		return render(loopCount, maxSeconds, Options{});
+	}
+
+	/// @brief 描画の設定を渡す版 (GCC 13 は Options{} を既定引数にできないので、上の版に分けてある)
+	[[nodiscard]] StereoBuffer render(int loopCount, float maxSeconds, const Options& options) const
 	{
 		StereoBuffer result;
 		result.sampleRate = OUTPUT_RATE;

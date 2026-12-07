@@ -74,6 +74,8 @@ struct Texture
 	int height = 0;
 	int externalSlot = -1;                ///< "view3d:N" の N。外 (3D レンダラ) が持つ画像を、描くたびに引き直す
 	void* externalHandle = nullptr;       ///< 今 view と bindGroup が指している WGPUTextureView
+	std::uint32_t dynamicId = 0;          ///< "mitiru-dynamic:N" の N。描くたびに要素の画素の serial を見て上書きする
+	std::uint64_t dynamicSerial = 0;      ///< 最後に書き込んだ serial
 };
 
 struct Target
@@ -130,6 +132,8 @@ private:
 	[[nodiscard]] std::shared_ptr<Texture> makeTexture(int w, int h, const std::uint8_t* rgba) const;
 	[[nodiscard]] Rml::TextureHandle addExternalTexture(int slot, Rml::Vector2i& dimensions);
 	[[nodiscard]] bool refreshExternal(Texture& texture) const;
+	[[nodiscard]] Rml::TextureHandle addDynamicTexture(std::uint32_t id, Rml::Vector2i& dimensions);
+	[[nodiscard]] bool refreshDynamic(Texture& texture) const;
 	[[nodiscard]] wgpu::BindGroup makeGroup(const wgpu::TextureView& tex, const wgpu::TextureView& mask) const;
 	[[nodiscard]] Target makeTarget(int w, int h) const;
 	void ensureTargets(int width, int height);

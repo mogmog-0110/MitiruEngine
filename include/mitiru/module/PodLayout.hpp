@@ -90,17 +90,21 @@ constexpr LocalGap firstLocalGapImpl(std::index_sequence<I...>) noexcept
 	constexpr std::size_t sizes[n + 1]  = { sizeof(FieldTypeAt<T, I>)..., 0 };
 	constexpr std::size_t aligns[n + 1] = { alignof(FieldTypeAt<T, I>)..., 1 };
 	constexpr std::size_t total = (sizeof(FieldTypeAt<T, I>) + ... + std::size_t{0});
-	if (n == 0 || sizeof(T) == total) { return LocalGap{ 0, 0 }; }
-
-	std::size_t end = 0;
-	for (std::size_t i = 0; i < n; ++i)
+	if constexpr (n == 0 || sizeof(T) == total)
 	{
-		const std::size_t start = alignUp(end, aligns[i]);
-		if (i > 0 && start != end) { return LocalGap{ i - 1, start - end }; }
-		end = start + sizes[i];
+		return LocalGap{ 0, 0 };
 	}
-	const std::size_t last = (n > 0) ? n - 1 : 0;
-	return LocalGap{ last, sizeof(T) - total };
+	else
+	{
+		std::size_t end = 0;
+		for (std::size_t i = 0; i < n; ++i)
+		{
+			const std::size_t start = alignUp(end, aligns[i]);
+			if (i > 0 && start != end) { return LocalGap{ i - 1, start - end }; }
+			end = start + sizes[i];
+		}
+		return LocalGap{ n - 1, sizeof(T) - total };
+	}
 }
 
 template<class T>

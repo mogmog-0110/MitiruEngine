@@ -351,13 +351,19 @@ public:
 		return reinterpret_cast<ModuleSideStatesFn>(resolveSymbol(m_handle, kSideStatesSymbol));
 	}
 
+	/// @brief チャンネルの部品ごとの hash (ADR 0165、optional)。不在なら nullptr
+	[[nodiscard]] ModuleSideStatePartsFn sideStatePartsFn() const noexcept
+	{
+		return reinterpret_cast<ModuleSideStatePartsFn>(resolveSymbol(m_handle, kSideStatePartsSymbol));
+	}
+
 	/// @brief アクションの表 (ABI v48、`MITIRU_ACTIONS`)。不在なら nullptr
 	[[nodiscard]] ModuleActionManifestFn actionManifestFn() const noexcept
 	{
 		return reinterpret_cast<ModuleActionManifestFn>(resolveSymbol(m_handle, kActionManifestSymbol));
 	}
 
-	/// @brief 宣言した 3D 描画の機能 (`MITIRU_RENDER_NEEDS`、ADR 0090)。不在なら nullptr で、その DLL は旧体制
+	/// @brief 宣言した 3D 描画の機能 (`MITIRU_RENDER_NEEDS`、ADR 0090)。不在なら nullptr で、何も宣言しないのと同じに扱う (ADR 0166)
 	[[nodiscard]] ModuleRenderNeedsFn renderNeedsFn() const noexcept
 	{
 		return reinterpret_cast<ModuleRenderNeedsFn>(resolveSymbol(m_handle, kRenderNeedsSymbol));

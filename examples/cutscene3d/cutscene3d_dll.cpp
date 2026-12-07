@@ -148,3 +148,4 @@ struct Cutscene3D
 // 実行:  mitiru_host.exe cutscene3d/cutscene3d.dll
 MITIRU_ASSERT_NO_PADDING(Cutscene3D);
 MITIRU_GAME(Cutscene3D);
+MITIRU_RENDER_NEEDS("sky_atmosphere");

@@ -8,6 +8,7 @@
 
 #include <mitiru/audio/detail/MiniaudioInclude.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -43,6 +44,11 @@ public:
 	{
 		if (m_open) { ma_decoder_uninit(&m_decoder); }
 		m_open = false;
+	}
+
+	bool seek(std::uint64_t frame) override
+	{
+		return m_open && ma_decoder_seek_to_pcm_frame(&m_decoder, frame) == MA_SUCCESS;
 	}
 
 	std::uint64_t read(float* out, std::uint64_t frames) override
@@ -243,7 +249,15 @@ private:
 		auto add = [&](int file, int layer) {
 			if (m_free.empty()) { verboseOnce("audio.music.readers", "同時に鳴らせる音源の数を超えたので、鳴らせない音源がありました。"); return; }
 			const std::uint16_t r = m_free.back();
-			if (!m_pool[r]->open(m_files[static_cast<std::size_t>(file)], m_channels, m_rate)) { return; }
+			const auto& bytes = m_files[static_cast<std::size_t>(file)];
+			if (!m_pool[r]->open(bytes, m_channels, m_rate)) { return; }
+			if (c.offset > 0 && !m_pool[r]->seek(static_cast<std::uint64_t>(c.offset)))
+			{
+				// ほかの層と director の数える位置からずれないよう、開き直して頭から読み捨てて進める (遅いが位置はそろう)
+				verboseOnce("audio.music.seek", "音源の途中へ飛べなかったので、頭から読み進めて位置を合わせました。");
+				if (!m_pool[r]->open(bytes, m_channels, m_rate)) { return; }
+				skipByReading(*m_pool[r], static_cast<std::uint64_t>(c.offset));
+			}
 			m_free.pop_back();
 			c.stems[live.count] = MusicStemVoice{m_pool[r].get(), static_cast<std::int16_t>(layer), 1.0f};
 			live.readers[live.count++] = r;
@@ -262,6 +276,19 @@ private:
 		}
 		c.stemCount = live.count;
 		m_live.push_back(live);
+	}
+
+	void skipByReading(IStemReader& reader, std::uint64_t frames) const
+	{
+		constexpr std::uint64_t kChunk = 4096;
+		std::vector<float> scratch(kChunk * m_channels);
+		for (std::uint64_t left = frames; left > 0;)
+		{
+			const std::uint64_t want = std::min(left, kChunk);
+			const std::uint64_t got = reader.read(scratch.data(), want);
+			left -= got;
+			if (got < want) { return; }
+		}
 	}
 
 	void reclaim()

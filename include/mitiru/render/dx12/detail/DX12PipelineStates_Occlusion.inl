@@ -72,7 +72,14 @@ void createOcclusionResolveResources()
 	{
 		return;
 	}
+	if (m_occlusionCullingEnabled) { createOcclusionResolveTargets(); }
+}
 
+/// @brief resolve RT と readback を viewport の大きさで作る
+/// @details 既定 OFF の機能なので、setOcclusionCullingEnabled(true) で初めて作る。
+///          1080p で RT 7.4 MiB と readback 7.3 MiB x フレーム数を、使わないゲームに払わせない
+void createOcclusionResolveTargets()
+{
 	/// resolve RT（単一サンプル R32_FLOAT、深度と同サイズ）
 	D3D12_RESOURCE_DESC rtDesc = {};
 	rtDesc.Dimension       = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -134,7 +141,7 @@ void createOcclusionResolveResources()
 void recordOcclusionResolvePass()
 {
 	if (!m_occlusionResolvePSO || !m_occlusionResolveRootSig || !m_depthSRVHeap ||
-	    !m_occlusionResolveTex || !m_depthBuffer)
+	    !m_occlusionResolveTex || !m_occlusionResolveRtvHeap || !m_depthBuffer)
 	{
 		return;
 	}

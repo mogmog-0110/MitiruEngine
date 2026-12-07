@@ -1,0 +1,8 @@
+# mitiru_sfx: 効果音のレシピ (JSON) から WAV を作り、数字の検査をするコンソールの道具 (docs/SFX_RECIPES.md)
+add_executable(mitiru_sfx main.cpp)
+mitiru_use_utf8_codepage(mitiru_sfx)
+target_link_libraries(mitiru_sfx PRIVATE mitiru::mitiru)
+target_compile_features(mitiru_sfx PRIVATE cxx_std_20)
+if(MSVC)
+	target_compile_options(mitiru_sfx PRIVATE /utf-8)
+endif()

@@ -80,3 +80,4 @@ struct Face3D
 MITIRU_REFLECT(Face3D, t, talk, happy, surprised);
 MITIRU_ASSERT_NO_PADDING(Face3D);
 MITIRU_GAME(Face3D);
+MITIRU_RENDER_NEEDS("sky_atmosphere");

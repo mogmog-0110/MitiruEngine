@@ -1,0 +1,27 @@
+; 3 連符と付点の例。音長は、全音符 192 tick を割り切る数で書く。3 = 二分、6 = 四分、12 = 八分、24 = 十六分、48 = 三十二分の 3 連符
+; (3 連符の八分音符 C12 は 16 tick で、1 拍 48 tick に 3 つ入る)。5 連符や 7 連符は整数 tick にならないので書けない。ModernSongScript で読む
+#tempo 100
+#limiter ceiling=-1 release=90
+#tail 1.5
+#group drums gain=-2
+#group bass gain=-3
+#group lead gain=-4
+#duck target=bass by=kick depth=-6 attack=4 release=160
+
+#track kick chip=drums drum=kick group=drums
+O4 L4 [C C C C]4
+
+; ハイハットは 1 拍に八分の 3 連符を 3 つ
+#track hat chip=drums drum=hat group=drums
+O4 L12 [C C C C C C C C C C C C]4
+
+; ベースは四分の 3 連符で、2 拍の間に 3 つ (3 対 2)
+#track bass chip=synth voice=sub-bass group=bass
+O2 L6 [C C C C C C]4
+
+; リードは 1 小節ごとに書き方を替える: 八分の 3 連符、十六分の 3 連符 (L24)、3 連符のタイ、付点四分 (L4.)
+#track lead chip=synth voice=square-lead group=lead
+O5 L12 C D E G A G E D C R R R
+L24 C D E C D E C D E C D E L4 G R
+C12&C12&C12 E4 G12 G12 G12 R4
+L4. G L8 E L4. C L8 R

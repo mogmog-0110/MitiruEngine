@@ -182,6 +182,8 @@ struct EngineConfig
 		                               ///<        実機の映像出力の滲みに近い) / false=硬いニアレスト
 		bool viFilter = false;         ///< 映像出力段の de-dither + divot。ON なら拡大はニアレスト固定
 		float gamma = 1.0f;            ///< 出力ガンマ（1 で素通し）
+		/// @brief true で 4x4 Bayer の代わりに blue-noise (32x32) をしきい値にする。格子の模様が出ず、ノイズが散る
+		bool blueNoise = false;
 
 		/// @brief 全チャンネルを同一ビット数に設定する（例 256 色相当なら 3/3/2 を個別指定）。
 		void setUniformBits(int bits) noexcept { colorBitsR = colorBitsG = colorBitsB = bits; }
@@ -211,6 +213,9 @@ struct EngineConfig
 	/// @brief 色の仕上げ (LUT・ビネット・グレイン) の宣言のアセットのパス (DX12 と Dawn、ColorLook.hpp)。ファイルが無ければ何も確保しない。
 	///        SceneLook::colorLut の番号は、この中の looks の並びの 1 始まり。描画だけの設定
 	std::string colorLooks3D = "assets/color_looks.json";
+	/// @brief 0 以外なら、ゲームの SceneLook::colorLut に関わらず colorLooks3D のこの番号の組を毎フレーム掛ける (host の --color-look)。
+	///        ゲームを作り直さずに色の仕上げを試すための口。描画だけの設定で、GameMemory にもリプレイにも入らない
+	int colorLook3D = 0;
 	/// @brief HDR 出力 (scRGB、DX12 のみ、graphics.hdr = auto / --hdr)。モニターが HDR のときだけ効く。Dawn は未対応で、頼まれたら機能表の note に数える。
 	///        画面への Present だけの設定で、GameMemory・キャプチャ・リプレイの動画には触れない (ゲームにも渡さない)
 	bool hdrOutput = false;
@@ -219,7 +224,7 @@ struct EngineConfig
 	/// @brief 焼いた光の格子を動く光と形に合わせて毎フレーム更新する (DX12 で DXR 1.1 のある GPU のみ、ADR 0074)。描画だけの設定
 	bool dynamicGi3D = false;
 	/// @brief ゲームが宣言した 3D 描画の機能 (カンマ区切りの key、ADR 0090)。renderer の生成前に host が DLL の
-	///        `mitiru_module_render_needs` から入れる。nullopt は旧体制 (全部を今までの時期に作る)、空の文字列は何も宣言しない新体制。
+	///        `mitiru_module_render_needs` から入れる。nullopt と空の文字列は何も宣言しないのと同じで、基本の行だけを作る (ADR 0166)。
 	///        環境変数 MITIRU_RENDER_NEEDS (legacy / none / 名前の列) が優先する。描画だけの設定で、GameMemory とシミュレーションには触れない
 	std::optional<std::string> renderNeeds;
 	/// @brief 3D のパスごとの GPU 時間を測る (DX12 のみ、Engine::gpuPassTimes で読む)。タイムスタンプを打つぶん重くなるので計測の時だけ

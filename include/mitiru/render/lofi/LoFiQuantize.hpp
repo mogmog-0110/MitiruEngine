@@ -14,6 +14,8 @@
 #include <array>
 #include <cstdint>
 
+#include <mitiru/render/BlueNoise.hpp>
+
 namespace mitiru::render::lofi
 {
 
@@ -49,15 +51,23 @@ namespace detail
 }
 } // namespace detail
 
-/// @brief 1 ピクセル (r,g,b 各 0..255) を量子化＋ディザして 0..255 で返す。
-/// @param x,y ピクセル座標（Bayer 行列の位相に使う）
-/// @param bitsR,bitsG,bitsB チャンネル毎の量子化ビット数（既定 5/6/5 = RGB565、0 or 8 で無効）
-/// @param strength ディザ強度（0=ディザ無し、1=標準＝量子化 1 段ぶん）
-[[nodiscard]] inline std::array<std::uint8_t, 3> quantizeDither(
-	std::uint8_t r, std::uint8_t g, std::uint8_t b,
-	int x, int y, int bitsR = 5, int bitsG = 6, int bitsB = 5, float strength = 1.0f) noexcept
+/// @brief blue-noise のしきい値を bayerNorm と同じ [-0.5, +0.5) に寄せて返す。tile は seed 0 の 32x32 を使い回す
+[[nodiscard]] inline const BlueNoisePacked& loFiBlueNoise()
 {
-	const float bn = bayerNorm(x, y);
+	static const BlueNoisePacked packed = packBlueNoise(makeBlueNoiseTile(0));
+	return packed;
+}
+
+[[nodiscard]] inline float blueNoiseNorm(int x, int y)
+{
+	return packedBlueNoiseThreshold(loFiBlueNoise(), static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)) - 0.5f;
+}
+
+/// @brief しきい値 bn ([-0.5, +0.5)) を渡して 1 ピクセルを量子化する。Bayer と blue-noise の共通の本体
+[[nodiscard]] inline std::array<std::uint8_t, 3> quantizeWithThreshold(
+	std::uint8_t r, std::uint8_t g, std::uint8_t b, float bn,
+	int bitsR, int bitsG, int bitsB, float strength) noexcept
+{
 	const float qr = detail::quantizeChannel(static_cast<float>(r) / 255.0f, bitsR, bn, strength);
 	const float qg = detail::quantizeChannel(static_cast<float>(g) / 255.0f, bitsG, bn, strength);
 	const float qb = detail::quantizeChannel(static_cast<float>(b) / 255.0f, bitsB, bn, strength);
@@ -66,6 +76,17 @@ namespace detail
 		static_cast<std::uint8_t>(detail::clamp01(qg) * 255.0f + 0.5f),
 		static_cast<std::uint8_t>(detail::clamp01(qb) * 255.0f + 0.5f),
 	};
+}
+
+/// @brief 1 ピクセル (r,g,b 各 0..255) を量子化＋ディザして 0..255 で返す。
+/// @param x,y ピクセル座標（Bayer 行列の位相に使う）
+/// @param bitsR,bitsG,bitsB チャンネル毎の量子化ビット数（既定 5/6/5 = RGB565、0 or 8 で無効）
+/// @param strength ディザ強度（0=ディザ無し、1=標準＝量子化 1 段ぶん）
+[[nodiscard]] inline std::array<std::uint8_t, 3> quantizeDither(
+	std::uint8_t r, std::uint8_t g, std::uint8_t b,
+	int x, int y, int bitsR = 5, int bitsG = 6, int bitsB = 5, float strength = 1.0f) noexcept
+{
+	return quantizeWithThreshold(r, g, b, bayerNorm(x, y), bitsR, bitsG, bitsB, strength);
 }
 
 // ── 映像出力段 (VI) 相当のフィルタ ────────────────────────────────────

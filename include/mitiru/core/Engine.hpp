@@ -138,6 +138,8 @@ namespace mitiru::render { class PostProcessManager; }
 #include <mitiru/platform/sdl2/Sdl2Window.hpp>
 #endif
 
+#include <mitiru/debug/RenderDocCapture.hpp>
+
 #ifdef MITIRU_HAS_GLFW
 #include <mitiru/platform/glfw/GlfwWindow.hpp>
 #endif
@@ -379,6 +381,8 @@ public:
 	/// ツール窓 (hud.open / RequestToolWindow) の spawn を無効化する。録画・CI・headless で
 	/// 望まないツール窓がメイン画面に出るのを防ぐ。state は engine 所有。
 	void setSuppressToolWindows(bool b) noexcept { m_suppressToolWindows = b; }
+	/// @brief --renderdoc-capture。持ち主は host で、engine より長く生きる
+	void setRenderDocCapture(debug::RenderDocCapture* capture) noexcept { m_renderDoc = capture; }
 	[[nodiscard]] bool suppressToolWindows() const noexcept { return m_suppressToolWindows; }
 	/// spawn するツール窓 (mitiru_tool) の初期座標を指定する。録画で観察窓を実画面に出さず
 	/// 最初から負の X 等へ出すため。既定 INT_MIN は OS 任せ (従来どおり)。
@@ -737,8 +741,13 @@ public:
 	/// @brief 今の game の窓口 (GameMemory の外に持つ状態、ADR 0054) の image を out に作る。
 	/// @param withBytes false なら hash だけの形 (replay の毎フレームの照合用)
 	/// @param deferHash true なら bytes を持つ窓口の hash を計算しない (SideStateHost::capture)
+	/// @param withParts true なら部品ごとの hash も付ける (DLL が mitiru_module_side_state_parts を出し、チャンネルの物が partHashes を持つチャンネルだけ。ADR 0165)
 	/// @return 窓口が無い game では out を空にして true。save が失敗したら false
-	bool captureModuleSideState(std::vector<std::uint8_t>& out, bool withBytes, bool deferHash = false);
+	bool captureModuleSideState(std::vector<std::uint8_t>& out, bool withBytes, bool deferHash = false, bool withParts = false);
+
+	/// @brief 名前が channelName のチャンネルの、今の部品ごとの hash (ADR 0165)。replay の食い違いを部品の名前で言うときに引く。
+	///        DLL が部品を出さない・チャンネルが無い・チャンネルの物が partHashes を持たないときは空
+	[[nodiscard]] std::vector<module::SideStatePart> moduleSideStateParts(std::string_view channelName);
 
 	/// @brief GameMemory の外に状態を持つ game か (窓口を 1 つ以上申告している)。
 	[[nodiscard]] bool moduleHasSideState() const noexcept { return !m_sideState.empty(); }
@@ -1054,6 +1063,8 @@ private:
 	/// @brief 2D を GPU へ送信し、PostFX 終端と 3D finalize を行う
 	/// @details m_device 非保持時は何もしない。endFrame は本フェーズでは呼ばない。
 	void tickPresentPhase();
+	/// RenderDoc に渡すデバイス。DX12 なら ID3D12Device*、それ以外は nullptr (RenderDoc はどのデバイスでも撮る)
+	[[nodiscard]] void* renderDocDevicePointer() const noexcept;
 
 	/// @brief game に渡す InputSnapshot と同じマウスを UI (RmlUi) へ渡し、UI の操作を action 列へ積む
 	/// @details 固定ステップごとに snapshot を組んだ直後に呼ぶ。操作は次のステップの snapshot で game に届く。
@@ -1146,7 +1157,7 @@ private:
 	///        mitiru.toml の features に "video" が無い build では何も作らず、drawVideo は 1 度だけ知らせて描かない
 	void installVideoHost();
 
-	/// @brief ゲームの DLL が export した 3D 描画の機能の宣言 (ADR 0090)。export が無ければ nullptr で、その DLL は旧体制
+	/// @brief ゲームの DLL が export した 3D 描画の機能の宣言 (ADR 0090)。export が無ければ nullptr で、何も宣言しないのと同じに扱う (ADR 0166)
 	[[nodiscard]] const char* moduleRenderNeedsText() const;
 	/// @brief hot reload の後に呼ぶ。新しい DLL の宣言が増えていれば、renderer にフレームの境目で作らせる
 	void refreshRenderNeedsAfterReload();
@@ -1194,6 +1205,8 @@ private:
 	std::unique_ptr<gfx::Dx12ColorFilterPass> m_colorFilterPass; ///< 色覚のフィルタ (config.colorFilter が有効な時だけ作る)
 #endif
 	bool m_prevFrame3DUsed = false;     ///< 前フレームで 3D を使ったか（2D MSAA の draw() 前 gate 用）
+	int m_consecutive3DFrames = 0;
+	static constexpr int kMsaa2dReleaseAfter3DFrames = 120;
 	bool m_msaa2dActiveThisFrame = false; ///< 当フレームで 2D MSAA override を張ったか（resolve する目印）
 	int m_logicalWidth = 0;                          ///< Screen論理幅 (layout()で決定、固定)
 	int m_logicalHeight = 0;                         ///< Screen論理高さ (layout()で決定、固定)
@@ -1405,6 +1418,7 @@ private:
 		std::vector<std::pair<std::string, std::string>> events; // (name, payloadJson)
 	};
 	std::unique_ptr<ModuleActionEventBuffer> m_moduleActionEvents;
+	debug::RenderDocCapture*                m_renderDoc = nullptr;
 	std::unique_ptr<video::VideoHost>        m_videoHost;   ///< 動画 (ADR 0104)。features に video が無い build では作らない
 };
 

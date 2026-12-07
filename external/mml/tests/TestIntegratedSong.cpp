@@ -252,7 +252,7 @@ TEST_CASE("A track name is the first word after #track and any other bare word i
 TEST_CASE("The same bad #track lines are reported by both readers", "[mml][integrated]")
 {
 	const std::string bad =
-		"#track a chip=sid\nC\n"
+		"#track a chip=nosuchchip\nC\n"
 		"#track b chip=opm voice=nothing\nC\n"
 		"#track c chip=drums voice=2\nC\n"
 		"#track d chip=opm part=ssg\nC\n"

@@ -59,6 +59,8 @@ enum class CommandType : std::uint8_t
 	Pan,            ///< パン定位 (P0=左, P1=中央, P2=右)
 	LoopPoint,      ///< ループポイント ($)
 	Param,          ///< 拡張パラメーター (X名前=値。value = id、extra = 目標、extra2 = 起点、duration = ランプの音長)
+	Meter,          ///< 拍子 (M7/8。value = 1 小節の tick 数、extra = 分子、extra2 = 分母)
+	FmVoiceSlot,    ///< #fmvoice で定義した FM 音色の選択 (@@n。value = n)。@名前 は読み取りの前半が @@n に直す
 };
 
 /// @brief MMLコマンド
@@ -74,6 +76,10 @@ struct MmlCommand
 	bool slur = false;      ///< スラー/レガートフラグ（&で異なる音程間接続時）
 	bool portamento = false;///< ポルタメントフラグ（_接頭辞）
 	int offset = -1;        ///< MmlParser が読んだとき、この命令の先頭の文字の位置 (MML 文字列の先頭から数えたバイト数)
+	bool doubleDotted = false; ///< 付点が 2 つ続いた (C4..)。dotted も true。2 つ目を数えるかは、音符をイベントにするときの設定で決まる
+	int badLength = 0;      ///< 音長の指定が 192 の約数でなく、既定の音長に落とされたとき、書かれていた数
+	int extra3 = 0;         ///< Tempo のランプの長さを秒で書いたとき、その長さ (ミリ秒)
+	int absoluteKey = -1;   ///< Note で、N<鍵> と書かれたときの鍵の番号 (0〜127)。オクターブの指定を無視する。-1 は音名の音符
 };
 
 /// @brief 1トラック分のコマンド列

@@ -7,8 +7,11 @@ License:  BSD-3-Clause (LICENSE.TXT) with the WebM Project patent grant (PATENTS
 
 Kept:     mkvparser/mkvparser.cc, mkvparser/mkvparser.h, mkvparser/mkvreader.cc, mkvparser/mkvreader.h, common/webmids.h,
           LICENSE.TXT, PATENTS.TXT, AUTHORS.TXT
-Removed:  everything else (the muxer, the sample tools, the newer webm_parser, the build files). No file was edited.
+Removed:  everything else (the sample tools, the newer webm_parser, the build files). No file was edited.
+Added (2026-11-27, same commit): mkvmuxer/mkvmuxer.cc, mkvmuxer.h, mkvmuxertypes.h, mkvmuxerutil.cc, mkvmuxerutil.h,
+          mkvwriter.cc, mkvwriter.h, for apps/mitiru_av1 (AV1 WebM writer). Not edited.
           src/video/WebmDemux.cpp implements IMkvReader over memory and reads the AV1 track only; mkvreader.cc is built but unused.
 
 Used by src/video/WebmDemux.cpp, only when MITIRU_WITH_VIDEO and MITIRU_VIDEO_AV1 are ON.
+The muxer is used by apps/mitiru_av1, only when MITIRU_WITH_AV1_ENCODE is ON (cmake/MitiruSvtAv1.cmake).
 ADR: docs/adr/0116-av1-webm-video.md

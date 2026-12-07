@@ -33,6 +33,8 @@ struct RmlRenderInterfaceDx12::Texture
 	int height = 0;
 	D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
 	int externalSlot = -1;   ///< "view3d:N" の N。外の資源は持ち主 (3D レンダラ) の状態のまま読む
+	std::uint32_t dynamicId = 0;      ///< "mitiru-dynamic:N" の N。描くたびに要素の画素の serial を見て上書きする
+	std::uint64_t dynamicSerial = 0;  ///< 最後に書き込んだ serial
 	Microsoft::WRL::ComPtr<ID3D12Resource> external;
 };
 

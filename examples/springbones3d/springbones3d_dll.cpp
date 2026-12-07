@@ -83,3 +83,4 @@ struct SpringBones3D
 MITIRU_ASSERT_NO_PADDING(SpringBones3D);
 MITIRU_REFLECT(SpringBones3D, t, running, springsOff);
 MITIRU_GAME(SpringBones3D);
+MITIRU_RENDER_NEEDS("sky_atmosphere");

@@ -90,6 +90,11 @@ public:
 
 	void noteOn(int channel, int key, int velocity) override
 	{
+		noteOnScaled(channel, key, velocity, 0);
+	}
+
+	void noteOnScaled(int channel, int key, int velocity, int gainMilli) override
+	{
 		if (!validChannel(channel))
 		{
 			return;
@@ -98,7 +103,18 @@ public:
 		const int playKey = isRhythm(channel) ? RHYTHM_KEYS[static_cast<std::size_t>(channel - RHYTHM_CHANNEL_BASE)] : key;
 		const int vel127 = std::clamp(modern_dsp::volume15To127(velocity), 1, 127);
 		m_device.write(static_cast<std::uint32_t>(device), SamplerDevice::REG_NOTE_ON,
-			static_cast<std::uint32_t>(std::clamp(playKey, 0, 127) | (vel127 << 8)));
+			static_cast<std::uint32_t>(std::clamp(playKey, 0, 127) | (vel127 << 8))
+				| (static_cast<std::uint32_t>(std::clamp(gainMilli, 0, 65535)) << 16));
+	}
+
+	void noteOnTuned(int channel, int key, int velocity, int gainMilli, int detune100) override
+	{
+		if (validChannel(channel) && !isRhythm(channel) && detune100 != 0)
+		{
+			m_device.write(static_cast<std::uint32_t>(deviceChannel(channel)), SamplerDevice::REG_NOTE_DETUNE,
+				static_cast<std::uint32_t>(static_cast<std::int32_t>(detune100)));
+		}
+		noteOnScaled(channel, key, velocity, gainMilli);
 	}
 
 	void noteOff(int channel) override
@@ -139,10 +155,24 @@ public:
 		}
 	}
 
+	/// @brief 鳴っている音を切らず、Xglide の時間で key へ動かす。ModernSong が sampler に glideParam を設定したときに呼ばれる
 	void setPitch(int channel, int key) override
 	{
-		static_cast<void>(channel);
-		static_cast<void>(key);
+		if (validChannel(channel) && !isRhythm(channel))
+		{
+			m_device.write(static_cast<std::uint32_t>(deviceChannel(channel)), SamplerDevice::REG_LEGATO,
+				static_cast<std::uint32_t>(std::clamp(key, 0, 127)));
+		}
+	}
+
+	void setPitchTuned(int channel, int key, int detune100) override
+	{
+		if (validChannel(channel) && !isRhythm(channel) && detune100 != 0)
+		{
+			m_device.write(static_cast<std::uint32_t>(deviceChannel(channel)), SamplerDevice::REG_NOTE_DETUNE,
+				static_cast<std::uint32_t>(static_cast<std::int32_t>(detune100)));
+		}
+		setPitch(channel, key);
 	}
 
 	void setParam(int channel, int id, int value, int value2) override
@@ -169,7 +199,54 @@ public:
 		case modern_param::REL:
 			m_device.write(port, SamplerDevice::REG_RELEASE, static_cast<std::uint32_t>(std::max(0, value)));
 			break;
+		case modern_param::GLIDE:
+			m_device.write(port, SamplerDevice::REG_GLIDE, static_cast<std::uint32_t>(std::clamp(value, 0, 5000)));
+			break;
+		case modern_param::ATK:
+			m_device.write(port, SamplerDevice::REG_ATTACK, static_cast<std::uint32_t>(std::clamp(value, 0, 10000)));
+			break;
+		case modern_param::DEC:
+			m_device.write(port, SamplerDevice::REG_DECAY, static_cast<std::uint32_t>(std::clamp(value, 0, 10000)));
+			break;
+		case modern_param::SUS:
+			m_device.write(port, SamplerDevice::REG_SUSTAIN, static_cast<std::uint32_t>(std::clamp(value, 0, 100)));
+			break;
+		case modern_param::CUTOFF:
+			m_device.write(port, SamplerDevice::REG_CUTOFF, static_cast<std::uint32_t>(std::clamp(value, 20, 20000)));
+			break;
+		case modern_param::RESONANCE:
+			m_device.write(port, SamplerDevice::REG_RESONANCE, static_cast<std::uint32_t>(std::clamp(value, 0, 100)));
+			break;
+		case modern_param::PEDAL:
+			m_device.write(port, SamplerDevice::REG_PEDAL, value != 0 ? 1u : 0u);
+			break;
+		case modern_param::MODENV:
+			m_device.write(port, SamplerDevice::REG_MODENV, value != 0 ? 1u : 0u);
+			break;
+		case modern_param::VELCUT:
+			m_device.write(port, SamplerDevice::REG_VELCUT, static_cast<std::uint32_t>(std::clamp(value, 0, 4800)));
+			break;
+		case modern_param::MODS:
+			m_device.write(port, SamplerDevice::REG_MODS, value != 0 ? 1u : 0u);
+			break;
+		case modern_param::HPF:
+			m_device.write(port, SamplerDevice::REG_HPF, static_cast<std::uint32_t>(std::clamp(value, 0, 8000)));
+			break;
+		case modern_param::VARY:
+			m_device.write(port, SamplerDevice::REG_VARY, static_cast<std::uint32_t>(std::clamp(value, 0, 100)));
+			break;
+		case modern_param::BEND:
+			m_device.write(port, SamplerDevice::REG_BEND, static_cast<std::uint32_t>(std::clamp(value + 8192, 0, 16383)));
+			break;
+		case modern_param::BENDRANGE:
+			m_device.write(port, SamplerDevice::REG_BEND_RANGE, static_cast<std::uint32_t>(std::clamp(value, 0, 24)));
+			break;
 		default:
+			if (id >= modern_param::CC_BASE && id < modern_param::CC_BASE + 128)
+			{
+				m_device.write(port, SamplerDevice::REG_CC,
+					static_cast<std::uint32_t>(id - modern_param::CC_BASE) | (static_cast<std::uint32_t>(std::clamp(value, 0, 127)) << 8));
+			}
 			break;
 		}
 	}

@@ -98,3 +98,4 @@ struct PhysicsRewind
 
 MITIRU_REFLECT(PhysicsRewind, kicks);
 MITIRU_GAME(PhysicsRewind);
+MITIRU_RENDER_NEEDS("sky_atmosphere");

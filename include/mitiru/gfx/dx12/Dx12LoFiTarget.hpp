@@ -170,7 +170,8 @@ private:
 		sh.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 		if (FAILED(m_device->CreateDescriptorHeap(&sh, IID_PPV_ARGS(&m_srvHeap)))) return false;
 
-		if (FAILED(createGpuBuffer(m_device, D3D12_HEAP_TYPE_UPLOAD, 256,
+		constexpr UINT64 kCbBytes = (sizeof(render::lofi::LoFiParamsCB) + 255u) & ~UINT64{255u};
+		if (FAILED(createGpuBuffer(m_device, D3D12_HEAP_TYPE_UPLOAD, kCbBytes,
 			D3D12_RESOURCE_STATE_GENERIC_READ, m_cb))) return false;
 		D3D12_RANGE rr = { 0, 0 };
 		m_cb->Map(0, &rr, reinterpret_cast<void**>(&m_cbMapped));

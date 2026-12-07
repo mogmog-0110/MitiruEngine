@@ -308,7 +308,12 @@ void submitLocalLights(const LocalLight* lights, int count) override
 	for (int i = 0; i < count; ++i)
 	{
 		if (lights[i].castShadow == 0) { continue; }
-		if (lights[i].type == LocalLightType::Spot) { m_spotShadowRequested = true; continue; }
+		if (lights[i].type == LocalLightType::Spot)
+		{
+			ensureSpotShadowAtlas();
+			m_spotShadowRequested = true;
+			continue;
+		}
 		features::use(features::Feature::PointShadow);
 		if (pointShadowDeclared()) { m_pointShadowRequested = true; }
 		else if (m_needs.declaredMode) { features::note(features::Feature::PointShadow); }

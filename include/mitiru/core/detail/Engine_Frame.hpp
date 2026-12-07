@@ -1,6 +1,7 @@
 // mitiru::Engine の detail header。直接 include 禁止。core/Engine.hpp 経由で include される
 #pragma once
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -11,6 +12,7 @@
 #include <mitiru/core/Env.hpp>
 #include <mitiru/core/InlineMacro.hpp>
 #include <mitiru/core/detail/FixedStepPlan.hpp>
+#include <mitiru/render/lofi/LoFiQuantize.hpp>
 #include <mitiru/debug/BootTrace.hpp>
 #include <mitiru/debug/ConsoleOut.hpp>
 #include <mitiru/platform/ExitNotice.hpp>
@@ -143,13 +145,19 @@ MITIRU_INLINE void mitiru::Engine::tickOneFrame()
 	tickMouseScalingPhase();
 	tickFixedUpdatePhase();
 	if (bootFrame) { debug::boottrace::mark(s_bootFrames == 0 ? "frame1_updated" : "frame2_updated"); }
+	// update の番号は直前の tick で +1 済みなので、この描画が映す update は frameNumber() - 1 (--capture-every と同じ数え方)
+	void* const renderDocDevice = m_renderDoc ? renderDocDevicePointer() : nullptr;
+	if (m_renderDoc && m_clock && m_clock->frameNumber() > 0) { m_renderDoc->beforeRender(m_clock->frameNumber() - 1, renderDocDevice); }
 	tickRenderPhase();
 	if (bootFrame) { debug::boottrace::mark(s_bootFrames == 0 ? "frame1_drawn" : "frame2_drawn"); }
 	tickPresentPhase();
 	if (bootFrame) { debug::boottrace::mark(s_bootFrames == 0 ? "frame1_presented" : "frame2_presented"); ++s_bootFrames; }
 	tickUiComposite();
 	tickColorFilter();
-	if (!tickAutoCaptureAndEndFrame())
+	// GPU へ送るのも present も endFrame の中なので、RenderDoc はその後で閉じる (UI の合成まで入る)
+	const bool keepRunning = tickAutoCaptureAndEndFrame();
+	if (m_renderDoc) { m_renderDoc->afterRender(renderDocDevice); }
+	if (!keepRunning)
 	{
 		return;
 	}
@@ -486,6 +494,14 @@ MITIRU_INLINE void mitiru::Engine::tickDeterminismSentinel(std::uint32_t frameNo
 	m_sentinelTick = 0;
 }
 
+MITIRU_INLINE void* mitiru::Engine::renderDocDevicePointer() const noexcept
+{
+#ifdef _WIN32
+	if (auto* dx12 = dynamic_cast<gfx::Dx12Device*>(m_device.get())) { return dx12->nativeDevice(); }
+#endif
+	return nullptr;
+}
+
 MITIRU_INLINE void mitiru::Engine::tickRenderPhase()
 {
 	MITIRU_ZONE_NAMED("Engine::Render");
@@ -717,6 +733,16 @@ MITIRU_INLINE void mitiru::Engine::tickPresentPhase()
 	// (MSAA override は draw() より前に張る必要があり、その時点で当フレームの 3D
 	//  使用可否は未知のため、前フレームの結果で判定する。tickRenderPhase 参照)
 	m_prevFrame3DUsed = renderer3DUsed;
+#ifdef _WIN32
+	// 3D のゲームも最初のフレームは「前フレームが 3D 未使用」で 2D MSAA の RT を作り、以後は使わずに抱え続けていた
+	// (1080p の 8x で 60 MiB)。3D が続いたら手放し、純 2D のフレームに戻れば ensure() が作り直す。
+	// 3D と 2D を交互に出す場面で作り直しを繰り返さないよう、続いたフレーム数で決める
+	m_consecutive3DFrames = renderer3DUsed ? (std::min)(m_consecutive3DFrames + 1, kMsaa2dReleaseAfter3DFrames) : 0;
+	if (m_msaaTarget && !m_msaa2dActiveThisFrame && m_consecutive3DFrames >= kMsaa2dReleaseAfter3DFrames)
+	{
+		m_msaaTarget.reset();
+	}
+#endif
 
 	if (!renderer3DUsed)
 	{
@@ -800,6 +826,12 @@ MITIRU_INLINE void mitiru::Engine::tickPresentPhase()
 			p.soft = m_config.loFi.softUpscale ? 1.0f : 0.0f;
 			p.viFilter = m_config.loFi.viFilter ? 1.0f : 0.0f;
 			p.gamma = m_config.loFi.gamma;
+			if (m_config.loFi.blueNoise)
+			{
+				p.ditherPattern = 1.0f;
+				const auto& noise = render::lofi::loFiBlueNoise();
+				std::copy(noise.begin(), noise.end(), p.noise);
+			}
 			const int fullW = m_window->width(), fullH = m_window->height();
 			m_loFiTarget->resolve(dx12->getSwapChain(), fullW, fullH, p);
 			if (m_renderPipeline) m_renderPipeline->setViewportSize(fullW, fullH); // viewport を戻す

@@ -1,0 +1,30 @@
+; synth の表現の例。レガートのグライド (Xglide)、発音ごとのピッチエンベロープ (Xpenv)、2 つ目の LFO (Xlfo2*)、ベロシティの送り先 (Xvelcutsemi、Xvelamp)。ModernSongScript で読む
+; どれも書かなければ効かない。ModernSong が曲のテンポを渡すので、Xlfo2sync の LFO はテンポに合う
+#tempo 104
+#limiter ceiling=-1 release=90
+#tail 1.5
+#group bass gain=-2
+#group lead gain=-3
+#group pad gain=-5
+#group kick gain=0
+#duck target=bass,pad by=kick depth=-6 attack=3 release=160
+
+; キックは音程の下降。Xpenv で発音の瞬間に 1 オクターブ上から落ちる (正弦波のキック)
+#track kick chip=synth voice=sub-bass group=kick
+Xwave=sine Xcutoff=3000 Xatk=1 Xdec=260 Xsus=0 Xrel=60 Xpenv=1500 Xpenvtime=70 Xpenvcurve=exp Xgain=110
+O2 L4 [C R C R]4
+
+; ベースは _ で前の音から滑る (Xglide=90 ミリ秒)。モノのレガートなので、エンベロープは鳴らし直さない
+#track bass chip=synth voice=saw-bass group=bass
+Xglide=90 Xglidecurve=exp Xretrig=off Xcutoff=500 Xres=25
+O2 [L8 C C _G C _E- C _G >_C< L4 _G _E- L2 C]2
+
+; リードは & でつないだ音が滑り、弱い (V が小さい) 音ほど暗い。Xvelcutsemi=30 は、V が 0 に近いときに 30 半音下げる
+#track lead chip=synth voice=square-lead group=lead send=reverb:25
+Xglide=60 Xretrig=on Xcutoff=4200 Xvelcutsemi=30 Xvelamp=60 Xlfo2r=48 Xlfo2p=14 Xlfo2delay=200 Xlfo2fade=300
+O4 L4 V15 E&G&>C< V6 B&G E L2 V12 G&>C< V10 E&>C< R
+
+; パッドは 2 つ目の LFO をテンポに合わせて、定位とカットオフを動かす (1 拍に 1 回 = 四分音符の音長)
+#track pad chip=synth voice=pad group=pad send=reverb:40
+Xlfo2wave=tri Xlfo2sync=4 Xlfo2pan=70 Xlfo2f=10 Xlfo2fade=400
+O3 L1 'CEG' 'AC>E<' 'FA>C<' 'GB>D<'

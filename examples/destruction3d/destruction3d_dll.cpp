@@ -179,3 +179,4 @@ struct Destruction3D
 MITIRU_ASSERT_NO_PADDING(Destruction3D);
 MITIRU_REFLECT(Destruction3D, thrown);
 MITIRU_GAME(Destruction3D);
+MITIRU_RENDER_NEEDS("sky_atmosphere,oit");

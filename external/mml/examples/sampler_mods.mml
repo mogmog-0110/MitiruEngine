@@ -1,0 +1,24 @@
+; SF2 のモジュレーターと LFO を効かせたサンプラーの例 (mods=on)。ModernSongScript::parse(text, soundFont) に GM のサウンドフォントを渡す
+; mods=on を書かないトラックは、今までと同じ音になる。V はベロシティにもなり、既定のモジュレーターで小さいほど静かで暗くなる
+#tempo 88
+#limiter ceiling=-1 release=90
+#tail 2.5
+#group keys gain=-2
+#group strings gain=-4
+#group low gain=-3
+
+; ピアノ。V の強弱がベロシティ→減衰で音量差になる。Xbend はピッチベンド (-8192〜8191、既定の感度は 2 半音)
+#track piano chip=sampler voice=0 mods=on group=keys send=reverb:25
+O4 L4 V15 'CEG' V10 'CEG' V6 'CEG' V15 'FAC' L2 Xbend=0>8191/2 V13 'CEG' Xbend=0
+
+; ストリングス。Xcc1 はモジュレーションホイールで、ビブラートの深さが増える
+#track strings chip=sampler voice=48 mods=on vol=11 group=strings send=reverb:40
+O3 L1 Xcc1=0>100/1 'ACE' Xcc1=100>0/1 'FAC' Xcc1=0>100/1 'CEG' Xcc1=0 'GBD'
+
+; ベース。mods=on を付けない
+#track bass chip=sampler voice=33 group=low
+O2 L8 [A A R A]2 [F F R F]2 [C C R C]2 [G G R G]2
+
+; ドラムも mods=on を付けない
+#track kit chip=sampler drum=kit group=low
+O2 L8 [C F+ D F+]8

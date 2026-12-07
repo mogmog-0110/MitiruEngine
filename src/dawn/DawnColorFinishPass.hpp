@@ -1,6 +1,6 @@
 #pragma once
 
-// 色の仕上げ (LUT・ビネット・グレイン)。DX12 の drawColorFinishPass に相当する。最終色をコピーへ取り、仕上げを掛けて最終色へ書き戻す。
+// 色の仕上げ (LUT・ビネット・グレイン・palette)。DX12 の drawColorFinishPass に相当する。最終色をコピーへ取り、仕上げを掛けて最終色へ書き戻す。
 // アンチエイリアスの後、止め絵の前に呼ぶ。宣言 (assets/color_looks.json) が無いゲームは、この pass を作らない。
 
 #include <webgpu/webgpu_cpp.h>
@@ -48,6 +48,7 @@ private:
 	ColorLookSet m_looks;
 	std::vector<wgpu::Texture> m_lutTextures;
 	std::vector<wgpu::TextureView> m_lutViews;
+	std::vector<wgpu::Buffer> m_paletteCbs;   ///< looks と同じ添字。組ごとに変わらないので setLooks で 1 回書く
 	std::vector<wgpu::BindGroup> m_groups;   ///< looks と同じ添字
 	int m_width = 0;
 	int m_height = 0;

@@ -68,12 +68,17 @@ public:
 
 	void noteOn(int channel, int key, int velocity) override
 	{
-		static_cast<void>(velocity);
+		noteOnScaled(channel, key, velocity, 0);
+	}
+
+	void noteOnScaled(int channel, int key, int velocity, int gainMilli) override
+	{
+		const auto plainGain = static_cast<std::uint32_t>(std::clamp(gainMilli, 0, 65535)) << 16;
 		if (channel >= 0 && channel < KIT_CHANNEL)
 		{
 			const int semis = (key == 0) ? 0 : std::clamp(key - 60, -24, 24);
 			m_device.write(static_cast<std::uint32_t>(channel), DrumSynthDevice::REG_NOTE_ON,
-				static_cast<std::uint32_t>(semis + 64));
+				static_cast<std::uint32_t>(semis + 64) | velocityBits(channel, velocity, gainMilli, plainGain));
 		}
 		else if (channel == KIT_CHANNEL)
 		{
@@ -82,7 +87,7 @@ public:
 			if (mapGmKey(key, type, semis))
 			{
 				m_device.write(static_cast<std::uint32_t>(type), DrumSynthDevice::REG_NOTE_ON,
-					static_cast<std::uint32_t>(semis + 64));
+					static_cast<std::uint32_t>(semis + 64) | velocityBits(type, velocity, gainMilli, plainGain));
 			}
 		}
 	}
@@ -127,6 +132,10 @@ public:
 		}
 		forTargets(channel, [this, id, value](int type)
 		{
+			if (id == modern_param::VEL)
+			{
+				m_state[static_cast<std::size_t>(type)].velocityTimbre = (value != 0);
+			}
 			if (id == modern_param::VOL)
 			{
 				m_state[static_cast<std::size_t>(type)].fine = std::clamp(value, 0, 127);
@@ -142,7 +151,31 @@ private:
 	{
 		int level = 12;
 		int fine = 127;
+		bool velocityTimbre = false; ///< Xvel=on
 	};
+
+	/// @brief 発音のレジスタのうち、ベロシティの 4 ビットと音ごとのゲインの 16 ビット (上位)
+	/// @details Xvel=on のとき、ベロシティは発音の velocity と、チャンネルの音量 (V と v) の小さい方。
+	///          音量は setVolume が既に掛けているので、ここで足すゲインは、音量より弱い velocity のときの差だけ (MML では V と velocity が同じで、差は 1)。
+	///          Xvel を書かなければ、従来と同じビット。
+	[[nodiscard]] std::uint32_t velocityBits(int type, int velocity, int gainMilli, std::uint32_t plainGain) const noexcept
+	{
+		const ChannelState& s = m_state[static_cast<std::size_t>(type)];
+		if (!s.velocityTimbre)
+		{
+			return plainGain;
+		}
+		const int effective = std::clamp(std::min(velocity, s.level), 1, 15);
+		std::uint32_t gain = plainGain;
+		if (effective < s.level)
+		{
+			const double ratio = static_cast<double>(modern_dsp::volumeCurve127(modern_dsp::volume15To127(effective)))
+				/ static_cast<double>(std::max(modern_dsp::volumeCurve127(modern_dsp::volume15To127(s.level)), 1.0e-6f));
+			const int base = gainMilli > 0 ? gainMilli : 1000;
+			gain = static_cast<std::uint32_t>(std::clamp(static_cast<int>(std::lround(static_cast<double>(base) * ratio)), 1, 65535)) << 16;
+		}
+		return gain | (static_cast<std::uint32_t>(effective) << 8);
+	}
 
 	template <class Fn>
 	void forTargets(int channel, Fn&& fn)

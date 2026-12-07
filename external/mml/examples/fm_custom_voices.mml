@@ -1,0 +1,37 @@
+; FM 音色を MML のテキストで書く #fmvoice の例。OPM、OPNA、OPL3 のオペレーターごとのパラメーターを書き、voice=名前 か MML の @名前 で呼ぶ
+; op1〜op4 は FM のアルゴリズムの図と同じ番号 (OPL は op1 が変調器、op2 が搬送波)。V は、キャリアの TL に vel= の段数 (既定 4) ずつ足され、
+; velmod= を書くとモジュレーターの TL にも足されて、弱い音ほど暗くなる。ModernSongScript で読む
+#tempo 108
+#limiter ceiling=-1 release=90
+#tail 1.5
+#group lead gain=-2
+#group pad gain=-6
+#group bass gain=-3
+
+; OPM のベル: 7 倍の変調器が短く鳴って打鍵の音になる。弱い音は変調が浅くなる
+#fmvoice name=bell chip=opm algo=4 fb=3 pan=right vel=3 velmod=2 lfo=100 pmd=0 amd=20 pms=2 op1=tl:22,ar:31,d1r:12,mul:7,dt1:1 op2=tl:0,ar:31,d1r:7,d2r:2,rr:6,mul:1 op3=tl:127 op4=tl:127
+
+; OPM のブラス: 立ち上がりが遅めで、キャリアを 2 つ重ねる
+#fmvoice name=brass chip=opm algo=4 fb=5 op1=tl:24,ar:20,d1r:5,d1l:2,mul:1 op2=tl:2,ar:22,d1r:4,d1l:2,rr:6,mul:1 op3=tl:30,ar:18,d1r:5,d1l:2,mul:2 op4=tl:2,ar:20,d1r:4,d1l:2,rr:6,mul:1,dt1:3
+
+; OPNA のパッド: 4 つのキャリアを少しずらして重ねる
+#fmvoice name=pad chip=opna algo=7 fb=0 pan=center pms=3 ams=1 lfo=3 vel=5 op1=tl:22,ar:12,mul:1,dt1:1 op2=tl:24,ar:11,mul:1,dt1:5 op3=tl:30,ar:12,mul:2,dt1:2 op4=tl:22,ar:11,mul:2,dt1:6
+
+; OPL3 の撥弦 (変調器に波形 2 の半波整流)
+#fmvoice name=pluck chip=opl3 algo=0 fb=5 pan=left op1=tl:22,ar:15,d1r:9,mul:3,wave:2 op2=tl:0,ar:15,d1r:6,rr:5,mul:1,wave:0
+
+#track lead chip=opm voice=brass group=lead
+O4 L4 V13 E G A >C< B A G E L2 A
+
+#track bell chip=opm voice=bell group=lead
+O5 L8 V15 [E A >C E<]4 V8 [E A >C E<]2
+
+; 曲の途中で @名前 に切り替える
+#track pad chip=opna voice=pad group=pad
+O3 L1 A F C G
+
+#track bass chip=opna group=bass
+O2 L4 V12 @pad A V12 A V12 @pad F F
+
+#track pluck chip=opl3 voice=pluck group=bass
+O4 L16 [A >C E C< F A >C A<]4

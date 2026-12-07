@@ -1,0 +1,20 @@
+; send= の戻りをステレオにする例 (#reverb と #delay)。リバーブは hall、ディレイはピンポンで、どちらも送る信号の低域を切る
+#tempo 92
+#tail 3.0
+#limiter ceiling=-1 release=90
+#reverb type=hall predelay=22 hpf=160 damp=0.4 wet=0.32 width=1
+#delay beats=0.75 feedback=0.4 damp=0.35 hpf=220 wet=0.26 pingpong=on
+#duck target=bass,pad by=kick depth=-8 attack=3 release=170
+#group pad gain=-4
+
+#track kick chip=drums drum=kick group=kick
+O4 L4 [C C C C]4
+
+#track bass chip=synth voice=sub-bass group=bass
+O2 L8 [C C >C< C C C G C]2 [A- A- >A-< A- A- A- E- A-]2
+
+#track pad chip=synth voice=pad group=pad send=reverb:55
+O4 L1 'CE-G' 'A-CE-'
+
+#track lead chip=synth voice=pluck group=lead send=reverb:30,delay:45
+O5 L8 R1 R4 G E- G >C4.< B-4 G4 R4 E-4 G A- G E- C R4

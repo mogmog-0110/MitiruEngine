@@ -203,3 +203,4 @@ struct Action3D
 // 実行:  mitiru_host.exe action3d/action3d.dll
 MITIRU_ASSERT_NO_PADDING(Action3D);
 MITIRU_GAME(Action3D);
+MITIRU_RENDER_NEEDS("sky_atmosphere,oit");

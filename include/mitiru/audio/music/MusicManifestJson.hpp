@@ -181,6 +181,7 @@ inline void parseTransitions(MusicManifest& m, const Json& root)
 		t.sync = parseSync(j, where, MusicSync::Bar);
 		t.fadeOutSec = nonNegative(j, "fadeOutSec", 0.0f, where);
 		t.fadeInSec = nonNegative(j, "fadeInSec", 0.0f, where);
+		t.keepPosition = j.value("keepPosition", false);
 		m.transitions.push_back(t);
 	}
 }

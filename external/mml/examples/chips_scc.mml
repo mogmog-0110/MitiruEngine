@@ -1,0 +1,18 @@
+; Konami SCC (chip=scc) の例。波形メモリの声が 5 つ。voice は sine、triangle、saw、square、pulse25、pulse12、organ、bass、brass、reed
+#tempo 112
+#tail 1.2
+
+#track lead chip=scc voice=brass vol=13
+O5 L4 E A >C E< F A >C F< E G >C E< D G B >D< L1 A
+
+#track bass chip=scc voice=bass vol=14
+O2 L8 [A A]4 [F F]4 [C C]4 [G G]4 L1 A
+
+#track arp chip=scc voice=reed vol=7
+O4 L16 [A >C E C<]4 [F A >C A<]4 [E G >C G<]4 [D G B G]4 L1 A
+
+#track pad chip=scc voice=organ vol=7
+O3 L1 E A G B E
+
+#track bell chip=scc voice=sine vol=7
+O6 L1 R R L2 E R D R L1 E

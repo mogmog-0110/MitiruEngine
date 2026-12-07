@@ -1,0 +1,29 @@
+; 発音のタイミングとベロシティを揺らす例。曲全体に #humanize、トラックごとに humanize= で変える。ModernSongScript で読む
+; time は発音の時刻の揺れ (±ミリ秒)、vel は音量の揺れ (±%)、bias は一定の遅れ (負なら先に出す)。同じ曲は何度描いても同じ音になる
+#tempo 104
+#limiter ceiling=-1 release=90
+#humanize time=5 vel=12 seed=7
+#tail 1.5
+#group drums gain=1
+#group bass gain=-2
+#group lead gain=-3
+#duck target=bass by=kick depth=-6 attack=4 release=160
+
+; キックは揺らさず、拍の軸にする
+#track kick chip=drums drum=kick group=drums humanize=off
+O4 L4 [CCCC]8
+
+; スネアは小さく揺らす
+#track snare chip=drums drum=snare group=drums humanize=time:3,vel:8
+O4 L4 [RCRC]8
+
+#track hat chip=drums drum=hat group=drums
+O4 L8 [C]64
+
+; ベースは 12 ミリ秒うしろに引く
+#track bass chip=synth voice=saw-bass group=bass humanize=bias:12
+O2 L8 [C C >C< C C >C< C C]4 [A- A- >A-< A- A- >A-< A- A-]4
+
+; リードは 8 ミリ秒先に出し、揺れも大きくする
+#track lead chip=synth voice=square-lead group=lead send=reverb:25 humanize=time:8,vel:15,bias:-8
+O5 L4 [G E- G B-]4 [A- E- A- >C<]4

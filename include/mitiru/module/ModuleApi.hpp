@@ -1266,6 +1266,27 @@ struct FrameIntents
 		s.category = 0; s.stop = 1; s.fadeOutSec = fadeOutSec;
 	}
 
+	/// このフレームに積んだ効果音 (category 0) の id の頭に prefix を付ける。音の組 (時代や場所で替える 2 組など) を、
+	/// 鳴らす所ごとに id を書き分けずに替えられる。番号だけで止める音 (id が空)、もう prefix で始まる id、付けると
+	/// id の長さを超える音には付けない
+	void prefixSoundIds(const char* prefix) noexcept
+	{
+		int n = 0;
+		while (prefix != nullptr && prefix[n] != '\0') { ++n; }
+		if (n == 0) { return; }
+		for (int i = 0; i < soundIntentTotal(); ++i)
+		{
+			SoundIntent& s = const_cast<SoundIntent&>(soundIntentAt(i));
+			int len = 0;
+			while (len < static_cast<int>(sizeof(s.id)) && s.id[len] != '\0') { ++len; }
+			int same = 0;
+			while (same < n && same < len && s.id[same] == prefix[same]) { ++same; }
+			if (s.category != 0 || len == 0 || same == n || n + len >= static_cast<int>(sizeof(s.id))) { continue; }
+			for (int k = len; k >= 0; --k) { s.id[k + n] = s.id[k]; }
+			for (int k = 0; k < n; ++k) { s.id[k] = prefix[k]; }
+		}
+	}
+
 	/// ボイスを鳴らす (category=2)。host 側は BGM / SE と独立した 1 本のスロットで再生し、
 	/// 前のボイスが鳴っていれば頭出しせず差し替える (台詞は重ねない)。
 	void playVoice(const char* id, float volume = 1.0f, float fadeInSec = 0.0f) noexcept
@@ -1748,6 +1769,25 @@ constexpr const char* kSideStatesSymbol = "mitiru_module_side_states";
 
 /// @brief 窓口を out へ最大 cap 個写し、全件数を返す。out == nullptr なら数えるだけ。
 using ModuleSideStatesFn = std::int32_t (*)(SideStateChannel* out, std::int32_t cap);
+
+// ── チャンネルの部品ごとの hash (ADR 0165。ABI は上げない) ──────────────────────
+
+/// @brief チャンネルの中身を部品に分けたときの 1 つ分 (EnTT の registry なら部品の型 1 つ)。境界の指紋には入れない。
+struct SideStatePart
+{
+	char          name[56];  ///< 部品の名前、null 終端。長ければ後ろ (型自身の名前) を残す
+	std::uint64_t hash;      ///< その部品の bytes の hash
+};
+static_assert(sizeof(SideStatePart) == 64, "SideStatePart は録画 (.mtrr) には入らず、host と DLL の間だけで渡す");
+
+/// @brief 1 つのチャンネルが返せる部品の数
+inline constexpr std::int32_t kMaxSideStateParts = 256;
+
+/// @brief チャンネルの部品ごとの hash を返す export 名 (optional)。無い DLL は今までどおりチャンネルの名前までしか出ない。
+constexpr const char* kSideStatePartsSymbol = "mitiru_module_side_state_parts";
+
+/// @brief ctx のチャンネル (SideStateChannel::ctx) の部品を out へ最大 cap 個写し、全部の数を返す。チャンネルが部品を持たなければ 0
+using ModuleSideStatePartsFn = std::int32_t (*)(void* ctx, SideStatePart* out, std::int32_t cap);
 
 // ── ModuleApi callback table ─────────────────────────────────────────────
 

@@ -138,6 +138,8 @@ private:
 	Rml::TextureHandle addTexture(gfx::GpuResource resource, int w, int h, D3D12_RESOURCE_STATES state);
 	Rml::TextureHandle addExternalTexture(int slot, Rml::Vector2i& dimensions);
 	[[nodiscard]] bool refreshExternal(Texture& t);
+	Rml::TextureHandle addDynamicTexture(std::uint32_t id, Rml::Vector2i& dimensions);
+	[[nodiscard]] bool refreshDynamic(Texture& t);
 
 	// 描画の下回り
 	void bindTarget(Target& t, bool withStencil);

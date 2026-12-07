@@ -12,6 +12,7 @@
 #include <stb_image.h>
 
 #include <mitiru/debug/WarnOnce.hpp>
+#include <mitiru/ui_rml/RmlDynamicImage.hpp>
 
 #include "DawnDeviceTarget.hpp"
 #include "DawnProfile.hpp"
@@ -474,6 +475,7 @@ void DawnRmlRenderer::RenderGeometry(Rml::CompiledGeometryHandle geometry, Rml::
 	{
 		tex = m_textures.get(static_cast<std::uintptr_t>(texture));
 		if (!tex || (tex->externalSlot >= 0 && !refreshExternal(*tex))) { return; }
+		if (tex->dynamicId != 0 && !refreshDynamic(*tex)) { return; }
 	}
 	bindTopLayer();
 	const Pso pso = tex ? clipped(Pso::Texture, Pso::TextureClip) : clipped(Pso::Color, Pso::ColorClip);
@@ -503,12 +505,43 @@ bool DawnRmlRenderer::refreshExternal(Texture& texture) const
 	return true;
 }
 
+Rml::TextureHandle DawnRmlRenderer::addDynamicTexture(std::uint32_t id, Rml::Vector2i& dimensions)
+{
+	const ui_rml::RmlDynamicImage* image = ui_rml::findDynamicImage(id);
+	if (image == nullptr || image->width <= 0 || image->height <= 0) { return {}; }
+	auto t = makeTexture(image->width, image->height, nullptr);
+	if (!t) { return {}; }
+	t->dynamicId = id;
+	dimensions = {image->width, image->height};
+	return static_cast<Rml::TextureHandle>(m_textures.add(std::move(t)));
+}
+
+// 要素が画素を書き換えたときだけ、同じテクスチャへ書き込む。まだ 1 度も描いていなければ描かない
+bool DawnRmlRenderer::refreshDynamic(Texture& texture) const
+{
+	const ui_rml::RmlDynamicImage* image = ui_rml::findDynamicImage(texture.dynamicId);
+	if (image == nullptr || image->serial == 0) { return false; }
+	if (image->serial == texture.dynamicSerial) { return true; }
+	const std::size_t bytes = static_cast<std::size_t>(texture.width) * static_cast<std::size_t>(texture.height) * 4;
+	if (image->width != texture.width || image->height != texture.height || image->rgba.size() < bytes) { return false; }
+	wgpu::TexelCopyTextureInfo dst{};
+	dst.texture = texture.texture;
+	wgpu::TexelCopyBufferLayout layout{};
+	layout.bytesPerRow = static_cast<std::uint32_t>(texture.width) * 4;
+	layout.rowsPerImage = static_cast<std::uint32_t>(texture.height);
+	const wgpu::Extent3D extent{static_cast<std::uint32_t>(texture.width), static_cast<std::uint32_t>(texture.height), 1};
+	m_ctx.queue.WriteTexture(&dst, image->rgba.data(), bytes, &layout, &extent);
+	texture.dynamicSerial = image->serial;
+	return true;
+}
+
 Rml::TextureHandle DawnRmlRenderer::LoadTexture(Rml::Vector2i& dimensions, const Rml::String& source)
 {
 	if (source.rfind(kView3DImageScheme, 0) == 0)
 	{
 		return addExternalTexture(std::atoi(source.c_str() + kView3DImageScheme.size()), dimensions);
 	}
+	if (const std::uint32_t id = ui_rml::dynamicImageId(source); id != 0) { return addDynamicTexture(id, dimensions); }
 	std::vector<Rml::byte> file;
 	if (!readFile(source, file)) { return {}; }
 	int w = 0;

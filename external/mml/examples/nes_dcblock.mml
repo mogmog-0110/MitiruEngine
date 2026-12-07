@@ -1,0 +1,12 @@
+; NES の APU は、何も鳴らさない間も一定の直流を出すので、グループに高域通過 (hpf) を付けると曲の頭に低い段差が出る。
+; track の dcblock=<Hz> を書くと、直流を除く高域通過 (4 Hz 付近) を、最初のサンプルが 0 になる状態から掛ける。書かなければ従来と同じ
+#tempo 120
+#limiter ceiling=-1 release=90
+#tail 1.0
+#group nes gain=-2 hpf=60
+
+#track lead chip=nes ch=pulse1 voice=duty25 vol=13 group=nes dcblock=4
+R1 O5 L8 E G A >C< B A G E L2 A
+
+#track bass chip=nes ch=triangle group=nes dcblock=4
+R1 O2 L4 A A F F E E A A

@@ -1,0 +1,25 @@
+; 新しいチップ (scc、sid、gb) と、現代的な音源 (synth、drums) を 1 曲に混ぜた例。ModernSongScript で読む
+#tempo 124
+#tail 2.0
+#group drums gain=-1
+#group chips gain=-3
+#group pad gain=-5
+#duck target=pad,chips by=kick depth=-8 attack=3 release=140
+
+#track kick chip=drums drum=kick group=drums
+O4 L4 [C C C C]5
+
+#track hat chip=drums drum=hat group=drums
+O4 L8 [R C]20
+
+#track pad chip=synth voice=pad group=pad send=reverb:40
+O3 L1 'ACE' 'FAC' 'CEG' 'GBD' 'ACE'
+
+#track lead chip=scc voice=brass vol=12 group=chips send=delay:18
+O5 L8 A >C E C< A >C E C<  F A >C A< F A >C A<  E G >C G< E G >C G<  G B >D B< G B >D B<  L1 A
+
+#track bass chip=sid voice=bass vol=15 group=chips
+O2 L8 [A A R A]2 [F F R F]2 [C C R C]2 [G G R G]2 L1 A
+
+#track arp chip=gb ch=pulse2 voice=duty12 vol=7 pan=right group=chips
+O5 L16 [E A >C A<]4 [F A >C A<]4 [G >C E C<]4 [G B >D B<]4 L1 E

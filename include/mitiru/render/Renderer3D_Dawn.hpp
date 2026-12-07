@@ -89,6 +89,9 @@ void dawnSetAsyncLoads(IRenderer3D& renderer, bool on);
 /// @brief 色の仕上げの宣言 (ColorLook.hpp) を読む。組があれば true。Dawn のレンダラーでなければ false
 bool dawnDeclareColorLooks(IRenderer3D& renderer, const char* manifestPath);
 
+/// @brief host の --color-look。0 以外ならゲームの番号より優先して掛ける。Dawn のレンダラーでなければ何もしない
+void dawnSetHostColorLook(IRenderer3D& renderer, int number);
+
 /// @brief 色の仕上げの粒のシードにする決定論のフレーム番号。Dawn のレンダラーでなければ何もしない
 void dawnSetColorFinishSeed(IRenderer3D& renderer, std::uint32_t frame);
 

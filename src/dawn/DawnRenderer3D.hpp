@@ -131,6 +131,8 @@ public:
 
 	/// @brief assets/color_looks.json を読む。組があれば pass を作って LUT を上げる (renderer の初期化の直後に host が 1 回呼ぶ)
 	bool loadColorLooks(const char* manifestPath);
+	/// host の --color-look。0 以外ならゲームの番号より優先する
+	void setHostColorLook(int number);
 	/// @brief 粒のシードにする決定論のフレーム番号 (描いた回数は使わない。リプレイで同じ粒にするため)
 	void setColorFinishSeed(std::uint32_t frame) noexcept { m_colorFinishSeed = frame; }
 
@@ -469,6 +471,7 @@ private:
 	std::unique_ptr<DawnImpactPass> m_impactPass;
 	std::unique_ptr<DawnColorFinishPass> m_colorFinish;   ///< 宣言 (color_looks.json) があるゲームだけ
 	int m_colorLookNumber = 0;
+	int m_hostColorLook = 0;
 	std::uint32_t m_colorFinishSeed = 0;
 	float m_wetness = 0.0f;
 	float m_cloudCover = 0.0f;

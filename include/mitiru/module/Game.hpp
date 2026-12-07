@@ -1012,6 +1012,10 @@ public:
 	void musicIntensity(float intensity01) noexcept { s_->musicIntensitySet = 1; s_->musicIntensity = intensity01; }
 	/// 残響の場所を mix.json の id で決める。空文字で聞き手の位置から選ぶ既定に戻す
 	void reverbZone(const char* id) noexcept { s_->setReverbZone(id); }
+	/// このフレームにここまで積んだ効果音の id の頭に prefix を付ける (`"outside/"` で `step` が `outside/step` になる)。
+	/// update の最後に 1 度呼ぶと、鳴らす所を書き換えずに音の組を替えられる。組を替えたフレームでは、前の組で鳴らした
+	/// ループを stopLoop で止める (prefix を付けた後に積めば、前の組の id のまま止まる)
+	void prefixSounds(const char* prefix) noexcept { s_->prefixSoundIds(prefix); }
 	/// 検証用の印 (例 "hit")。--state-trace の行と音の記録 (events.jsonl) に同じフレームで残る。1 フレーム 8 個まで
 	void mark(const char* name) noexcept { s_->pushMark(name); }
 

@@ -62,6 +62,7 @@ void beginFrameMaterialTables(uint32_t frameIndex)
 	m_albedoSrvBase = frameIndex * m_albedoSrvCapacity;
 	m_albedoSrvCursor = 0;
 	m_sceneTableGpu = {};
+	m_spotShadowAtlasLate = false;   // 表を忘れたので、アトラスはこのフレームの表に載る
 	if (m_materialTableCacheCount > 0)
 	{
 		for (auto& e : m_materialTableCache) { e = MaterialTableEntry{}; }

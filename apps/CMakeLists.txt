@@ -46,8 +46,18 @@ add_subdirectory(mitiru_texc)
 add_subdirectory(mitiru_musicrender)
 # assets/audio/*.mml (MML) を同じ名前の WAV へ焼くツール (hud.play("名前") で鳴らせる。docs/MML.md)。
 add_subdirectory(mitiru_mmlbake)
+# 効果音のレシピ (JSON) から WAV を作って数字で検査する道具 (docs/SFX_RECIPES.md)。
+add_subdirectory(mitiru_sfx)
 # PNG 連番と WAV から AVI (MJPEG + PCM) を作る後処理ツール (録画リプレイの動画書き出し、ADR 0134)。
 add_subdirectory(mitiru_avi)
+# 形の宣言 (JSON) から閉じたメッシュの GLB を作る道具 (docs/SHAPE_TOOL.md)。Manifold を入れた build だけ
+if(TARGET mitiru_manifold)
+	add_subdirectory(mitiru_shape)
+endif()
+# PNG 連番から AV1 の WebM を作る後処理の道具 (docs/VIDEO_EXPORT.md)。SVT-AV1 を入れた build だけ
+if(TARGET mitiru_svtav1)
+	add_subdirectory(mitiru_av1)
+endif()
 
 # 映像の JSON を描かずに検査し、要約し、JSON patch で直すツール (docs/FILM.md)。
 add_subdirectory(mitiru_film)

@@ -153,3 +153,4 @@ struct Gi3D
 // 実行:  mitiru_host.exe gi3d/gi3d.dll   (DXR 1.1 の無い GPU では焼いた光のまま描く)
 MITIRU_ASSERT_NO_PADDING(Gi3D);
 MITIRU_GAME(Gi3D);
+MITIRU_RENDER_NEEDS("sky_atmosphere,ddgi");

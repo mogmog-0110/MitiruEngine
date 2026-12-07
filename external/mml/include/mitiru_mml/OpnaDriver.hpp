@@ -13,6 +13,7 @@
 /// @endcode
 
 #include <mitiru_mml/ChipDriver.hpp>
+#include <mitiru_mml/FmVoiceDef.hpp>
 #include <mitiru_mml/MmlTypes.hpp>
 #include <mitiru_mml/OpnaDevice.hpp>
 #include <mitiru_mml/OpnaPresets.hpp>
@@ -22,6 +23,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 
 namespace mitiru_mml
 {
@@ -142,6 +144,8 @@ public:
 		m_ssgToneMask = 0;
 		m_ssgSounding.fill(false);
 		m_haveLast = false;
+		m_custom.fill(nullptr);
+		m_customVolume.fill(DEFAULT_CUSTOM_VOLUME);
 		// リセット後も 6 チャンネルモードを再設定する
 		writeReg(0x29, 0x9F);
 	}
@@ -205,6 +209,35 @@ public:
 		}
 	}
 
+	void noteOnTuned(int channel, int key, int velocity, int gainMilli, int detune100) override
+	{
+		static_cast<void>(gainMilli);
+		if (isFm(channel))
+		{
+			writeFmFrequencyTuned(channel, key, detune100);
+			writeReg(0x28, static_cast<std::uint8_t>(0xF0 | keyOnBits(channel)));
+		}
+		else if (isSsg(channel))
+		{
+			enableSsgTone(channel - SSG_CHANNEL_BASE);
+			setSsgTone(channel - SSG_CHANNEL_BASE, keyToFrequencyTuned(key, detune100),
+				static_cast<std::uint8_t>(std::clamp(velocity, 0, 15)));
+			m_ssgSounding[channel - SSG_CHANNEL_BASE] = true;
+		}
+		else
+		{
+			noteOn(channel, key, velocity);
+		}
+	}
+
+	void setPitchTuned(int channel, int key, int detune100) override
+	{
+		if (isFm(channel))
+		{
+			writeFmFrequencyTuned(channel, key, detune100);
+		}
+	}
+
 	void noteOff(int channel) override
 	{
 		if (isFm(channel))
@@ -230,17 +263,38 @@ public:
 
 	void setVoice(int channel, int voice) override
 	{
-		if (isFm(channel))
+		if (!isFm(channel))
 		{
-			setFmVoice(channel, opna_presets::getPreset(voice));
+			return;
 		}
+		if (voice >= FM_CUSTOM_VOICE_BASE)
+		{
+			selectCustomVoice(channel, voice - FM_CUSTOM_VOICE_BASE);
+			return;
+		}
+		setFmVoice(channel, opna_presets::getPreset(voice));
+	}
+
+	/// @brief #fmvoice で定義した音色の表を渡す (番号 FM_CUSTOM_VOICE_BASE + n の setVoice が使う)。reset() では消えない
+	void setCustomVoices(std::shared_ptr<const FmVoiceLibrary> library)
+	{
+		m_library = std::move(library);
 	}
 
 	void setVolume(int channel, int volume) override
 	{
 		if (isFm(channel))
 		{
-			setFmVolume(channel, volumeToTotalLevel(volume));
+			// 音色を替えても V は続くので、#fmvoice の音色でないときも覚える
+			m_customVolume[static_cast<std::size_t>(channel)] = std::clamp(volume, 0, 15);
+			if (m_custom[static_cast<std::size_t>(channel)] != nullptr)
+			{
+				writeCustomLevels(channel);
+			}
+			else
+			{
+				setFmVolume(channel, volumeToTotalLevel(volume));
+			}
 		}
 		else if (isSsg(channel))
 		{
@@ -324,10 +378,39 @@ public:
 		};
 	}
 
+	/// @brief MIDI ノート番号から detune100 (1/100 セント) 外した音程の F-Number + Block
+	[[nodiscard]] static FnumBlock noteToFnumBlockTuned(int midiNote, int detune100) noexcept
+	{
+		if (detune100 == 0)
+		{
+			return noteToFnumBlock(midiNote);
+		}
+		const double semitone = static_cast<double>(midiNote) + static_cast<double>(detune100) / 10000.0;
+		const double freq = 440.0 * std::pow(2.0, (semitone - 69.0) / 12.0);
+		int block = 4;
+		double fnum = freq * 144.0 * static_cast<double>(1 << 20)
+			/ (static_cast<double>(CLOCK) * static_cast<double>(1 << (block - 1)));
+		while (fnum >= 2048.0 && block < 7)
+		{
+			fnum /= 2.0;
+			++block;
+		}
+		while (fnum < 1024.0 && block > 0)
+		{
+			fnum *= 2.0;
+			--block;
+		}
+		return {static_cast<std::uint16_t>(std::clamp(std::lround(fnum), 0L, 2047L)), static_cast<std::uint8_t>(block)};
+	}
+
 	/// @brief FM チャンネルにボイス (音色) を設定する
 	/// @param channel チャンネル番号 (0-5)
 	void setFmVoice(int channel, const FmVoice& voice)
 	{
+		if (channel >= 0 && channel < FM_CHANNELS)
+		{
+			m_custom[static_cast<std::size_t>(channel)] = nullptr;
+		}
 		const int ch = channel % 3;
 
 		// アルゴリズム + フィードバック: レジスタ 0xB0+ch
@@ -508,6 +591,61 @@ public:
 
 private:
 	static constexpr std::uint32_t RENDER_BLOCK = 512;
+	static constexpr int DEFAULT_CUSTOM_VOLUME = 12; ///< MML の V の既定値。#fmvoice の音色を選んだ直後のキャリアの減衰に使う
+
+	void selectCustomVoice(int channel, int slot)
+	{
+		if (!m_library || slot < 0 || static_cast<std::size_t>(slot) >= m_library->opn.size())
+		{
+			return;
+		}
+		const OpnaCustomVoice& custom = m_library->opn[static_cast<std::size_t>(slot)];
+		setFmVoice(channel, custom.voice);
+		m_custom[static_cast<std::size_t>(channel)] = &custom;
+		if (custom.extras.pan >= 0)
+		{
+			setFmPan(channel, custom.extras.pan);
+		}
+		if (custom.pmSensitivity != 0 || custom.amSensitivity != 0)
+		{
+			setChannelLfoSensitivity(channel, static_cast<std::uint8_t>(custom.pmSensitivity),
+				static_cast<std::uint8_t>(custom.amSensitivity));
+		}
+		if (custom.extras.lfoRate >= 0)
+		{
+			setLfo(true, static_cast<std::uint8_t>(custom.extras.lfoRate));
+		}
+		writeCustomLevels(channel);
+	}
+
+	/// @brief #fmvoice の音色の全オペレーターの TL に、音量の減衰を足して書く (キャリアは velCarrier、モジュレーターは velModulator)
+	void writeCustomLevels(int channel)
+	{
+		static constexpr std::array<std::size_t, 4> SLOT_OF_OP = {0, 2, 1, 3};
+		const OpnaCustomVoice& c = *m_custom[static_cast<std::size_t>(channel)];
+		const int volume = m_customVolume[static_cast<std::size_t>(channel)];
+		const int carrierAttenuation = (volume == 0) ? 127 : (15 - volume) * c.extras.velCarrier;
+		const int modulatorAttenuation = (15 - volume) * c.extras.velModulator;
+		for (std::size_t op = 0; op < 4; ++op)
+		{
+			const std::size_t slot = SLOT_OF_OP[op];
+			int tl = c.voice.ops[slot].totalLevel;
+			tl = std::min(127, tl + (isCarrierOp(c.voice.algorithm, static_cast<int>(op)) ? carrierAttenuation : modulatorAttenuation));
+			writeFm(channel, static_cast<std::uint8_t>(0x40 + channel % 3 + static_cast<int>(slot) * 4), static_cast<std::uint8_t>(tl));
+		}
+	}
+
+	/// @brief op (0〜3 = op1〜op4) が出力につながるか
+	[[nodiscard]] static bool isCarrierOp(int algorithm, int op) noexcept
+	{
+		switch (algorithm & 7)
+		{
+		case 0: case 1: case 2: case 3: return op == 3;
+		case 4: return op == 1 || op == 3;
+		case 5: case 6: return op >= 1;
+		default: return true;
+		}
+	}
 
 	[[nodiscard]] static bool isFm(int channel) noexcept
 	{
@@ -533,6 +671,15 @@ private:
 	[[nodiscard]] static float keyToFrequency(int key) noexcept
 	{
 		return 440.0f * std::pow(2.0f, (static_cast<float>(key) - 69.0f) / 12.0f);
+	}
+
+	[[nodiscard]] static float keyToFrequencyTuned(int key, int detune100) noexcept
+	{
+		if (detune100 == 0)
+		{
+			return keyToFrequency(key);
+		}
+		return 440.0f * std::pow(2.0f, (static_cast<float>(key) + static_cast<float>(detune100) / 10000.0f - 69.0f) / 12.0f);
 	}
 
 	/// @brief 0xB4 の影の添字。channel の範囲外でも落ちないよう 6 で折り返す (従来は %3 と >=3 で hi を決めていた)
@@ -568,6 +715,16 @@ private:
 	{
 		const int ch = channel % 3;
 		return channel >= 3 ? static_cast<std::uint8_t>(ch + 4) : static_cast<std::uint8_t>(ch);
+	}
+
+	/// @brief writeFmFrequency の、鍵から detune100 外した音程版
+	void writeFmFrequencyTuned(int channel, int midiNote, int detune100)
+	{
+		const int ch = channel % 3;
+		const auto [fnum, block] = noteToFnumBlockTuned(midiNote, detune100);
+		writeFm(channel, static_cast<std::uint8_t>(0xA4 + ch),
+			static_cast<std::uint8_t>((block << 3) | ((fnum >> 8) & 0x07)));
+		writeFm(channel, static_cast<std::uint8_t>(0xA0 + ch), static_cast<std::uint8_t>(fnum & 0xFF));
 	}
 
 	/// @brief 周波数 (F-Number と Block) だけを書く。キーオンはしない
@@ -608,6 +765,9 @@ private:
 	std::array<std::uint8_t, 6> m_lrAmsPms = {0xC0, 0xC0, 0xC0, 0xC0, 0xC0, 0xC0}; ///< 0xB4 の影 (パンと LFO 感度が互いを消さないため)
 	std::uint8_t m_ssgToneMask = 0;                  ///< setSsgEnable で有効にしたトーンのビット
 	std::array<bool, SSG_CHANNELS> m_ssgSounding{};  ///< SSG が発音中か
+	std::shared_ptr<const FmVoiceLibrary> m_library; ///< setCustomVoices の表。reset() では保つ
+	std::array<const OpnaCustomVoice*, FM_CHANNELS> m_custom{};   ///< チャンネルが今鳴らしている #fmvoice の音色 (無ければ nullptr)
+	std::array<int, FM_CHANNELS> m_customVolume{12, 12, 12, 12, 12, 12};
 	bool m_haveLast = false;                         ///< renderInto の結果の使い回しが有効か
 	OpnaDevice::RawFrame m_lastRaw{};
 	std::int16_t m_lastMono = 0;

@@ -597,6 +597,10 @@ public:
 	{
 		flushDrawRun();
 		m_occlusionCullingEnabled = enabled;
+		if (enabled && m_occlusionResolvePSO && (!m_occlusionResolveTex || !m_occlusionResolveRtvHeap))
+		{
+			createOcclusionResolveTargets();
+		}
 	}
 
 	/// @brief オクルージョンカリングが有効かを返す

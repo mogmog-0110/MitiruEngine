@@ -98,6 +98,7 @@ int main(int argc, char** argv)
 		std::string name;
 		std::string text;
 		int sf2;   ///< 0 は SF2 なし、1 は合成の SF2、2 は --sf2 で渡した SF2
+		std::string songDirectory;   ///< --script の曲のファイルの置き場 (#tuning の scl= を、作業ディレクトリのあとに探す)
 	};
 	std::vector<Job> jobs;
 	if (!opt.scriptFile.empty())
@@ -109,7 +110,8 @@ int main(int argc, char** argv)
 			return 1;
 		}
 		std::string text((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-		jobs.push_back({std::filesystem::path(opt.scriptFile).stem().string(), text, opt.sf2File.empty() ? 0 : 2});
+		jobs.push_back({std::filesystem::path(opt.scriptFile).stem().string(), text, opt.sf2File.empty() ? 0 : 2,
+			std::filesystem::path(opt.scriptFile).parent_path().string()});
 	}
 	else
 	{
@@ -142,7 +144,7 @@ int main(int argc, char** argv)
 	for (const auto& job : jobs)
 	{
 		auto parsed = ModernSongScript::parse(job.text, job.sf2 == 2 ? std::shared_ptr<const Sf2File>(realSoundFont)
-			: (job.sf2 == 1 ? std::shared_ptr<const Sf2File>(soundFont) : nullptr));
+			: (job.sf2 == 1 ? std::shared_ptr<const Sf2File>(soundFont) : nullptr), job.songDirectory);
 		if (!parsed.ok())
 		{
 			for (const auto& e : parsed.errors) std::fprintf(stderr, "%s: %s\n", job.name.c_str(), e.c_str());

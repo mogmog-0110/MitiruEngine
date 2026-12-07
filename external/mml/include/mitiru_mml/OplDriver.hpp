@@ -6,6 +6,7 @@
 ///          1.7 セントほどずれる音がある (keyToFnumBlock が選んだ値の誤差は pitchErrorBoundCents で分かる)。
 
 #include <mitiru_mml/ChipDriver.hpp>
+#include <mitiru_mml/FmVoiceDef.hpp>
 #include <mitiru_mml/OplDevice.hpp>
 #include <mitiru_mml/OplPresets.hpp>
 
@@ -13,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 
 namespace mitiru_mml
 {
@@ -78,16 +80,27 @@ public:
 		{
 			return;
 		}
-		const std::size_t ch = idx(channel);
-		if (m_keyOn[ch])
+		beginNote(channel, key, 0);
+	}
+
+	void noteOnTuned(int channel, int key, int velocity, int gainMilli, int detune100) override
+	{
+		static_cast<void>(velocity);
+		static_cast<void>(gainMilli);
+		if (valid(channel))
 		{
-			m_keyOn[ch] = false;
+			beginNote(channel, key, detune100);
+		}
+	}
+
+	void setPitchTuned(int channel, int key, int detune100) override
+	{
+		if (valid(channel))
+		{
+			m_key[idx(channel)] = key;
+			m_detune[idx(channel)] = detune100;
 			writeFrequency(channel);
 		}
-		m_key[ch] = key;
-		m_held[ch] = true;
-		m_keyOn[ch] = (m_volume[ch] > 0);
-		writeFrequency(channel);
 	}
 
 	void noteOff(int channel) override
@@ -103,10 +116,22 @@ public:
 
 	void setVoice(int channel, int voice) override
 	{
-		if (valid(channel))
+		if (!valid(channel))
 		{
-			setFmVoice(channel, opl_presets::getPreset(voice));
+			return;
 		}
+		if (voice >= FM_CUSTOM_VOICE_BASE)
+		{
+			selectCustomVoice(channel, voice - FM_CUSTOM_VOICE_BASE);
+			return;
+		}
+		setFmVoice(channel, opl_presets::getPreset(voice));
+	}
+
+	/// @brief #fmvoice で定義した音色の表を渡す (番号 FM_CUSTOM_VOICE_BASE + n の setVoice が使う)。reset() では消えない
+	void setCustomVoices(std::shared_ptr<const FmVoiceLibrary> library)
+	{
+		m_library = std::move(library);
 	}
 
 	void setVolume(int channel, int volume) override
@@ -142,6 +167,7 @@ public:
 		if (valid(channel))
 		{
 			m_key[idx(channel)] = key;
+			m_detune[idx(channel)] = 0;
 			writeFrequency(channel);
 		}
 	}
@@ -151,7 +177,14 @@ public:
 	///          48.5 Hz 未満と 6.2 kHz 超は範囲の端で止まる。
 	[[nodiscard]] static FnumBlock keyToFnumBlock(int key) noexcept
 	{
-		const double freq = 440.0 * std::pow(2.0, (static_cast<double>(key) - 69.0) / 12.0);
+		return keyToFnumBlock(key, 0);
+	}
+
+	/// @brief 鍵から detune100 (1/100 セント) 外した音程の F-Number とブロック
+	[[nodiscard]] static FnumBlock keyToFnumBlock(int key, int detune100) noexcept
+	{
+		const double semitone = static_cast<double>(key) + static_cast<double>(detune100) / 10000.0;
+		const double freq = 440.0 * std::pow(2.0, (semitone - 69.0) / 12.0);
 		for (int block = 0; block <= 7; ++block)
 		{
 			const double fnum = freq * static_cast<double>(1 << (20 - block)) / FNUM_RATE;
@@ -179,16 +212,45 @@ public:
 	/// @brief FM ボイスを設定する
 	void setFmVoice(int channel, const OplVoice& voice)
 	{
+		applyVoice(channel, voice, FmVoiceExtras{});
+	}
+
+private:
+	void selectCustomVoice(int channel, int slot)
+	{
+		if (!m_library || slot < 0 || static_cast<std::size_t>(slot) >= m_library->opl.size())
+		{
+			return;
+		}
+		const OplCustomVoice& custom = m_library->opl[static_cast<std::size_t>(slot)];
+		if (custom.minVariant > static_cast<int>(m_device.variant()))
+		{
+			return; // 古いチップに新しいチップ用の音色は鳴らせない (読み取りが止める)
+		}
+		applyVoice(channel, custom.voice, custom.extras);
+	}
+
+	/// @brief 音色のレジスタと、音色が持つ定位と深さを書く
+	void applyVoice(int channel, const OplVoice& voice, const FmVoiceExtras& extras)
+	{
 		const std::size_t ch = idx(channel);
 		m_voice[ch] = voice;
+		m_extras[ch] = extras;
 		m_haveVoice[ch] = true;
+		if (extras.pan >= 0 && m_device.variant() == OplVariant::Opl3)
+		{
+			m_outputBits[ch] = (extras.pan == 0) ? 0x10 : (extras.pan == 2 ? 0x20 : 0x30);
+		}
+		if (extras.deepAm || extras.deepVib)
+		{
+			m_device.write(0, 0xBD, (extras.deepAm ? 0x80u : 0u) | (extras.deepVib ? 0x40u : 0u));
+		}
 		writeConnection(channel);
 		writeOperator(channel, 0, voice.modulator);
 		writeOperator(channel, 3, voice.carrier);
 		writeLevels(channel);
 	}
 
-private:
 	/// @brief バンク内のチャンネル 0〜8 の、変調器のオペレーターのオフセット (搬送波は +3)
 	static constexpr std::array<std::uint32_t, 9> OPERATOR_OFFSET = {0, 1, 2, 8, 9, 10, 16, 17, 18};
 
@@ -220,8 +282,10 @@ private:
 		m_keyOn.fill(false);
 		m_held.fill(false);
 		m_key.fill(60);
+		m_detune.fill(0);
 		m_haveVoice.fill(false);
 		m_voice.fill(OplVoice{});
+		m_extras.fill(FmVoiceExtras{});
 		switch (m_device.variant())
 		{
 		case OplVariant::Opl:
@@ -272,20 +336,37 @@ private:
 			return;
 		}
 		const OplVoice& v = m_voice[ch];
-		const int attenuation = (15 - m_volume[ch]) * TL_STEPS_PER_VOLUME;
-		const auto level = [&](const OplOpParams& p, bool attenuate)
+		const FmVoiceExtras& extras = m_extras[ch];
+		const int attenuation = (15 - m_volume[ch]) * extras.velCarrier;
+		const int modulatorAttenuation = (15 - m_volume[ch]) * extras.velModulator;
+		const auto level = [&](const OplOpParams& p, bool attenuate, int steps)
 		{
-			const int tl = std::min(63, p.totalLevel + (attenuate ? attenuation : 0));
+			const int tl = std::min(63, p.totalLevel + (attenuate ? attenuation : steps));
 			return (static_cast<std::uint32_t>(p.keyScaleLevel & 3) << 6) | static_cast<std::uint32_t>(tl);
 		};
-		write(channel, 0x40 + operatorOffset(channel, 0), level(v.modulator, v.additive));
-		write(channel, 0x40 + operatorOffset(channel, 3), level(v.carrier, true));
+		write(channel, 0x40 + operatorOffset(channel, 0), level(v.modulator, v.additive, modulatorAttenuation));
+		write(channel, 0x40 + operatorOffset(channel, 3), level(v.carrier, true, 0));
+	}
+
+	void beginNote(int channel, int key, int detune100)
+	{
+		const std::size_t ch = idx(channel);
+		if (m_keyOn[ch])
+		{
+			m_keyOn[ch] = false;
+			writeFrequency(channel);
+		}
+		m_key[ch] = key;
+		m_detune[ch] = detune100;
+		m_held[ch] = true;
+		m_keyOn[ch] = (m_volume[ch] > 0);
+		writeFrequency(channel);
 	}
 
 	void writeFrequency(int channel)
 	{
 		const std::size_t ch = idx(channel);
-		const FnumBlock fb = keyToFnumBlock(m_key[ch]);
+		const FnumBlock fb = keyToFnumBlock(m_key[ch], m_detune[ch]);
 		const auto c = static_cast<std::uint32_t>(channel % 9);
 		write(channel, 0xA0 + c, fb.fnum & 0xFFu);
 		write(channel, 0xB0 + c, (m_keyOn[ch] ? 0x20u : 0u)
@@ -301,8 +382,11 @@ private:
 	std::array<bool, MAX_CHANNELS> m_keyOn{};
 	std::array<bool, MAX_CHANNELS> m_held{}; ///< noteOn されてから noteOff されるまで true。音量 0 で m_keyOn が false でも保つ
 	std::array<int, MAX_CHANNELS> m_key{};
+	std::array<int, MAX_CHANNELS> m_detune{}; ///< m_key から外す量 (1/100 セント)。#tuning が使う
 	std::array<bool, MAX_CHANNELS> m_haveVoice{};
 	std::array<OplVoice, MAX_CHANNELS> m_voice{};
+	std::array<FmVoiceExtras, MAX_CHANNELS> m_extras{};
+	std::shared_ptr<const FmVoiceLibrary> m_library; ///< setCustomVoices の表。reset() では保つ
 };
 
 } // namespace mitiru_mml

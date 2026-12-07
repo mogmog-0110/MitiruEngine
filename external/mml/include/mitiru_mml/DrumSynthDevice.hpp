@@ -7,7 +7,7 @@
 ///
 /// ポート (チャンネル) は種類。0 キック、1 スネア、2 クローズドハイハット、3 タム、4 シンバル、5 リムショット、
 /// 6 クラップ、7 オープンハイハット。
-/// レジスタ: 0x00 発音 (value の下位 7 ビット = 半音の移調 + 64)、0x03 音量 0〜127、0x04 定位 0〜127、
+/// レジスタ: 0x00 発音 (value の下位 7 ビット = 半音の移調 + 64。8〜11 ビット目 = ベロシティ 1〜15 (0 は無し)。16 ビット目から上 = 音ごとのゲイン。1000 が 1 倍、0 は 1 倍)、0x03 音量 0〜127、0x04 定位 0〜127、
 ///           1000 以上は modern_param (DEC、TUNE、TONE、SNAP)
 
 #include <mitiru_mml/ChipDevice.hpp>
@@ -110,7 +110,8 @@ public:
 		switch (reg)
 		{
 		case REG_NOTE_ON:
-			trigger(static_cast<int>(port), ch, static_cast<int>(value & 0x7F) - 64);
+			trigger(static_cast<int>(port), ch, static_cast<int>(value & 0x7F) - 64, static_cast<int>(value >> 16),
+				static_cast<int>((value >> 8) & 0xF));
 			break;
 		case REG_NOTE_OFF:
 			break;
@@ -131,6 +132,18 @@ public:
 			break;
 		case modern_param::SNAP:
 			ch.snap = std::clamp(static_cast<float>(signedValue), 0.0f, 100.0f);
+			break;
+		case modern_param::VARY:
+			ch.vary = static_cast<float>(std::clamp(signedValue, 0, 100)) * 0.01f;
+			break;
+		case modern_param::VEL:
+			ch.velocityTimbre = (signedValue != 0);
+			break;
+		case modern_param::HPCUT:
+			ch.hpCutHz = static_cast<float>(std::clamp(signedValue, 0, 16000));
+			break;
+		case modern_param::LPCUT:
+			ch.lpCutHz = static_cast<float>(std::clamp(signedValue, 0, 20000));
 			break;
 		case modern_param::VOL:
 			ch.volume.target = static_cast<float>(std::clamp(signedValue, 0, 127));
@@ -306,6 +319,7 @@ private:
 		double toneStart = 0.0;
 		double toneEnd = 0.0;
 		double tone2Ratio = 0.0;
+		float noteGain = 1.0f;       ///< 音ごとのゲイン (ModernSong の humanize が決める)
 		int samplesPlayed = 0;
 		int clickSamples = 0;
 		int burstSamples = 0;
@@ -316,6 +330,8 @@ private:
 		float clickAmp = 0.0f;
 		modern_dsp::StateVariableFilter noiseFilter;
 		modern_dsp::StateVariableFilter metalFilter;
+		modern_dsp::StateVariableFilter lowPass;  ///< Xlpcut が 0 より大きいときだけ通す
+		bool lowPassOn = false;
 	};
 
 	struct Channel
@@ -328,6 +344,10 @@ private:
 		float tuneCents = 0.0f;
 		float tone = 50.0f;
 		float snap = 50.0f;
+		float vary = 0.0f;   ///< 発音ごとの変化の大きさ 0〜1
+		bool velocityTimbre = false; ///< Xvel=on: ベロシティがスネアのスナッピーとキックのクリックの量を変える
+		float hpCutHz = 0.0f;        ///< Xhpcut: 0 なら標準の配合
+		float lpCutHz = 0.0f;        ///< Xlpcut: 0 なら掛けない
 		std::uint32_t hitCounter = 0;
 	};
 
@@ -338,7 +358,7 @@ private:
 		return static_cast<float>(std::exp(-6.907755278982137 / (std::max(sec60, 0.0005) * static_cast<double>(m_rate))));
 	}
 
-	void trigger(int type, Channel& ch, int semitones)
+	void trigger(int type, Channel& ch, int semitones, int gainMilli, int velocity)
 	{
 		// 閉じたハイハットは、鳴っているオープンハイハットを止める
 		if (type == static_cast<int>(DrumType::ClosedHat))
@@ -367,10 +387,27 @@ private:
 		v = Voice{};
 		v.active = true;
 		v.age = ++m_age;
-		v.rng = ModernRng(mixSeed(static_cast<std::uint32_t>(type), ch.hitCounter++, 0xD7u));
+		const std::uint32_t serial = ch.hitCounter++;
+		v.rng = ModernRng(mixSeed(static_cast<std::uint32_t>(type), serial, 0xD7u));
 		v.recipe = base;
+		v.noteGain = (gainMilli > 0) ? static_cast<float>(gainMilli) * 0.001f : 1.0f;
 
-		const double tune = modern_dsp::centsToRatio(static_cast<double>(ch.tuneCents) + 100.0 * static_cast<double>(semitones));
+		// Xvary: 発音のたびに、音程、減衰、明るさ、アタックを少しずつ変える (コピペしないシェイカー、ランダムなピッチと複数のテイク)。
+		// 乱数は v.rng と別に取るので、Xvary を付けない音は変わらない
+		float tuneCents = ch.tuneCents;
+		float tone = ch.tone;
+		float snap = ch.snap;
+		float decayScale = 1.0f;
+		if (ch.vary > 0.0f)
+		{
+			ModernRng vr(mixSeed(static_cast<std::uint32_t>(type), serial, 0xB3u));
+			tuneCents += vr.nextSigned() * 30.0f * ch.vary;
+			decayScale = 1.0f + vr.nextSigned() * 0.25f * ch.vary;
+			tone = std::clamp(tone + vr.nextSigned() * 20.0f * ch.vary, 0.0f, 100.0f);
+			snap = std::clamp(snap + vr.nextSigned() * 25.0f * ch.vary, 0.0f, 100.0f);
+		}
+
+		const double tune = modern_dsp::centsToRatio(static_cast<double>(tuneCents) + 100.0 * static_cast<double>(semitones));
 		v.toneStart = static_cast<double>(base.toneStartHz) * tune;
 		v.toneEnd = static_cast<double>(base.toneEndHz) * tune;
 		v.tone2Ratio = static_cast<double>(base.tone2Ratio);
@@ -378,7 +415,11 @@ private:
 		// 主な減衰を Xdec で替えたとき、ほかの減衰も同じ比率で伸び縮みする
 		const bool toneLed = base.toneAmp > 0.0f && (base.noiseAmp <= 0.0f || base.toneDecay >= base.noiseDecay);
 		const float mainDecay = toneLed ? base.toneDecay : (base.noiseAmp > 0.0f ? base.noiseDecay : base.metalDecay);
-		const float scale = (ch.decaySeconds > 0.0f) ? ch.decaySeconds / mainDecay : 1.0f;
+		float scale = (ch.decaySeconds > 0.0f) ? ch.decaySeconds / mainDecay : 1.0f;
+		if (ch.vary > 0.0f)
+		{
+			scale *= decayScale;
+		}
 		v.pitchCoef = coefFor(static_cast<double>(base.tonePitchTau) * 6.907755278982137);
 		v.toneCoef = coefFor(static_cast<double>(base.toneDecay * scale));
 		v.noiseCoef = coefFor(static_cast<double>(base.noiseDecay * scale));
@@ -390,12 +431,14 @@ private:
 		v.burstSamples = static_cast<int>(0.009 * static_cast<double>(m_rate));
 
 		// tone (0〜100、標準 50): スネアは上げるとノイズが増え、ハイハットとシンバルは上げると明るくなる。キックは上げると歪む
-		const float tf = (ch.tone - 50.0f) / 50.0f;
+		const float tf = (tone - 50.0f) / 50.0f;
 		v.toneAmp = base.toneAmp;
 		v.noiseAmp = base.noiseAmp;
 		float cutoff = base.noiseCutoff;
 		float hp = base.metalHp;
 		float drive = base.drive;
+		const bool hatLike = type == static_cast<int>(DrumType::ClosedHat) || type == static_cast<int>(DrumType::OpenHat)
+			|| type == static_cast<int>(DrumType::Cymbal);
 		switch (static_cast<DrumType>(type))
 		{
 		case DrumType::Snare:
@@ -414,8 +457,31 @@ private:
 		default:
 			break;
 		}
+		if (ch.hpCutHz > 0.0f && hatLike)
+		{
+			cutoff = ch.hpCutHz;
+			hp = ch.hpCutHz;
+		}
 		v.recipe.drive = drive;
-		v.clickAmp = base.clickAmp * (ch.snap / 50.0f);
+		v.clickAmp = base.clickAmp * (snap / 50.0f);
+		if (ch.velocityTimbre && velocity > 0)
+		{
+			// 弱い発音ほど、スナッピー (スネアのノイズ) とクリック (キックの頭のノイズ) を減らす。最大のベロシティでは標準と同じ
+			const float vf = static_cast<float>(std::min(velocity, 15)) / 15.0f;
+			if (type == static_cast<int>(DrumType::Snare))
+			{
+				v.noiseAmp *= 0.25f + 0.75f * vf;
+			}
+			else if (type == static_cast<int>(DrumType::Kick))
+			{
+				v.clickAmp *= vf * vf;
+			}
+		}
+		if (ch.lpCutHz > 0.0f)
+		{
+			v.lowPassOn = true;
+			v.lowPass.setup(static_cast<double>(ch.lpCutHz), 0.0f, static_cast<double>(m_rate));
+		}
 
 		const double rate = static_cast<double>(m_rate);
 		v.noiseFilter.setup(static_cast<double>(cutoff), base.noiseRes, rate);
@@ -491,6 +557,10 @@ private:
 				mix += v.clickAmp * fade * v.rng.nextSigned();
 			}
 
+			if (v.lowPassOn)
+			{
+				mix = v.lowPass.process(mix, modern_dsp::StateVariableFilter::Type::LowPass);
+			}
 			if (r.drive > 1.0f)
 			{
 				mix = std::tanh(mix * r.drive) / std::tanh(r.drive);
@@ -502,7 +572,7 @@ private:
 			v.toneEnv *= choke;
 			v.noiseEnv *= choke;
 			v.metalEnv *= choke;
-			const float x = mix * r.level * rise;
+			const float x = mix * r.level * rise * v.noteGain;
 			out[i * 2] += x * gl;
 			out[i * 2 + 1] += x * gr;
 			++v.samplesPlayed;

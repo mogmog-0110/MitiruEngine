@@ -148,3 +148,4 @@ struct Fluid3D
 MITIRU_ASSERT_NO_PADDING(Fluid3D);
 MITIRU_REFLECT(Fluid3D, phase, zipT);
 MITIRU_GAME(Fluid3D);
+MITIRU_RENDER_NEEDS("sky_atmosphere");

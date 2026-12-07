@@ -28,6 +28,14 @@ inline constexpr ChipHashEntry CHIP_HASHES[] = {
 	{"ay8910_song", 282239u, "bacbb52fed1dbc3f6fdd6c34ece251ada1905acfae7c5b80b06e1f2c60b2d767"},
 	{"nes_song", 282239u, "ec09ac6636e11fb5621e24424832960b23d6b9ccc113e4e0feda832771cef6bb"},
 	{"multi_chip_song", 302400u, "a97d571db58a46fb0de3789814e7006aed7b0e6a82909e55098009d8e2959e96"},
+	// 新しいチップ (Game Boy、SCC、SID)。記録は "[emit]" で作る (example_* は examples/ の曲を ChipSong で鳴らした結果。ChipSong は #tempo を読まないので T120 になる)
+	{"gb_song", 282239u, "5a1772ad5429cd5db4422e5582ef8b14b70e8f7a966910d2254fe5c44d135974"},
+	{"scc_song", 282240u, "f30f90f4c0b43602c73bc25be466907ca3d6aab06a9dbc8f8906795138f9288c"},
+	{"sid_song", 282239u, "c4432131dd1b4e59e1682ec7364dac3528fd2eba0d651a7736fb733855501fb4"},
+	{"sid8580_song", 282239u, "9e11e062d4d37415f64edd87f6093b6fac80480ca7ac6a8603bd10b80a9a36a3"},
+	{"example_gb", 441000u, "0f98ebefb539d9a27ca2436be388ebc50a9dd57a00f9a80ed477b491ee7f5473"},
+	{"example_scc", 441000u, "5ff3956b961aaa34487d842f8da70c8d288dd3f4916541da6f207e1d852ee689"},
+	{"example_sid", 441000u, "08c378751ca78e609463e28098584cce8bc13e1c861a508ea35e5b0c6451c745"},
 };
 
 /// @brief 曲名から記録を探す (無ければ nullptr)

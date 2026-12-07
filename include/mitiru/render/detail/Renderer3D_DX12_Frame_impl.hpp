@@ -126,6 +126,8 @@ inline void Renderer3D_DX12::beginFrame(const sgc::Colorf& clearColor)
 		beginFrameDecals();
 		beginFrameStreaming();
 		uploadLightingBakeIfPending();
+		// 影のマップが無い場所の代わりに場面の表が使う白。どの描画よりも前に作り、モデルを読んだ時に持ち越さない
+		ensureDefaultWhiteTexture();
 	}
 
 	/// バックバッファを取得する (存在確認のみ)。

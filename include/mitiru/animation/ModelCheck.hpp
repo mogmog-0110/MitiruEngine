@@ -49,7 +49,7 @@ struct ModelCheck
 	int skinnedVertexCount = 0;
 	int unweightedVertexCount = 0;
 	int underweightedVertexCount = 0;
-	int badJointIndexCount = 0;         ///< 骨の番号が、最大のスキンの骨の数にも収まらない頂点 (複数のスキンは区別しない)
+	int badJointIndexCount = 0;         ///< 骨の番号が、そのメッシュを使うスキンの骨の数に収まらない頂点。スキンを結ばないメッシュと、バッファを読めない .gltf は最大のスキンの骨の数と比べる
 	int extraInfluencePrimitiveCount = 0;
 	sgc::Vec3f boundsMin{0.0f, 0.0f, 0.0f};   ///< 頂点の包含箱 (バインド姿勢、メッシュの座標のまま)
 	sgc::Vec3f boundsMax{0.0f, 0.0f, 0.0f};
@@ -97,6 +97,62 @@ inline int countExtraInfluencePrimitives(const std::vector<std::uint8_t>& bytes)
 	}
 	cgltf_free(data);
 	return count;
+}
+
+/// 頂点の骨の番号が、そのメッシュを使うスキン自身の骨の数に収まらない頂点を数える。
+/// 最大のスキンの骨の数だけで比べると、小さいスキンに向けた範囲外の番号を見逃す。
+/// どのノードもスキンを結ばないメッシュは fallbackLimit (最大のスキンの骨の数) と比べる。
+/// 外部ファイルの .bin を引く .gltf はバッファを読めないので nullopt を返し、呼び手は別の数え方に任せる
+inline std::optional<int> countJointsBeyondOwnSkin(const std::vector<std::uint8_t>& bytes, cgltf_size fallbackLimit)
+{
+	cgltf_options options{};
+	cgltf_data* data = nullptr;
+	if (cgltf_parse(&options, bytes.data(), bytes.size(), &data) != cgltf_result_success || data == nullptr)
+	{
+		if (data != nullptr) { cgltf_free(data); }
+		return std::nullopt;
+	}
+	std::optional<int> result;
+	if (cgltf_load_buffers(&options, data, nullptr) == cgltf_result_success)
+	{
+		int count = 0;
+		for (cgltf_size m = 0; m < data->meshes_count; ++m)
+		{
+			cgltf_size limit = 0;
+			for (cgltf_size n = 0; n < data->nodes_count; ++n)
+			{
+				const cgltf_node& node = data->nodes[n];
+				if (node.mesh != &data->meshes[m] || node.skin == nullptr) { continue; }
+				limit = limit == 0 ? node.skin->joints_count : std::min(limit, node.skin->joints_count);
+			}
+			if (limit == 0) { limit = fallbackLimit; }
+			for (cgltf_size p = 0; p < data->meshes[m].primitives_count; ++p)
+			{
+				const cgltf_accessor* joints = nullptr;
+				const cgltf_accessor* weights = nullptr;
+				for (cgltf_size a = 0; a < data->meshes[m].primitives[p].attributes_count; ++a)
+				{
+					const auto& attr = data->meshes[m].primitives[p].attributes[a];
+					if (attr.index != 0) { continue; }
+					if (attr.type == cgltf_attribute_type_joints) { joints = attr.data; }
+					if (attr.type == cgltf_attribute_type_weights) { weights = attr.data; }
+				}
+				if (joints == nullptr || weights == nullptr || joints->count != weights->count) { continue; }
+				for (cgltf_size v = 0; v < joints->count; ++v)
+				{
+					cgltf_uint j[4] = {};
+					cgltf_float w[4] = {};
+					if (cgltf_accessor_read_uint(joints, v, j, 4) == 0 || cgltf_accessor_read_float(weights, v, w, 4) == 0) { break; }
+					bool outOfRange = false;
+					for (int k = 0; k < 4; ++k) { outOfRange = outOfRange || (w[k] > 0.0f && j[k] >= limit); }
+					count += outOfRange ? 1 : 0;
+				}
+			}
+		}
+		result = count;
+	}
+	cgltf_free(data);
+	return result;
 }
 
 inline void growBounds(ModelCheck& out, const sgc::Vec3f& p, bool first)
@@ -193,6 +249,7 @@ inline void addWarnings(ModelCheck& out)
 	}
 	out.extraInfluencePrimitiveCount = detail::countExtraInfluencePrimitives(*bytes);
 	detail::tallyMesh(*scene, out, jointLimit);
+	if (const auto own = detail::countJointsBeyondOwnSkin(*bytes, jointLimit)) { out.badJointIndexCount = *own; }
 	detail::addWarnings(out);
 	return out;
 }

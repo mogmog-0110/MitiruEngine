@@ -1090,9 +1090,10 @@ void DawnRenderer3D::encodeMainFrame()
 	if (m_smaaOn) { m_smaaPass->encode(encoder, m_device.target().texture, m_device.target().view); }
 	else if (m_fxaaOn) { m_fxaaPass->encode(encoder, m_device.target().texture, m_device.target().view); }
 	// 色の仕上げ (LUT・ビネット・グレイン) は DX12 と同じく、アンチエイリアスの後・止め絵の前。粒を AA がならして消さない
-	if (m_colorLookNumber != 0 && m_colorFinish)
+	const int colorLook = (m_hostColorLook != 0) ? m_hostColorLook : m_colorLookNumber;
+	if (colorLook != 0 && m_colorFinish)
 	{
-		(void)m_colorFinish->encode(encoder, m_device.target().texture, m_device.target().view, m_colorLookNumber, m_colorFinishSeed);
+		(void)m_colorFinish->encode(encoder, m_device.target().texture, m_device.target().view, colorLook, m_colorFinishSeed);
 	}
 	m_colorLookNumber = 0;
 	// 止め絵は出力の大きさの絵に掛ける (DX12 と同じく、アップスケールとアンチエイリアスの後)

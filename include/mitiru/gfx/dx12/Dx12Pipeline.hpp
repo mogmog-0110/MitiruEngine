@@ -287,6 +287,11 @@ private:
 			rt.DestBlendAlpha = D3D12_BLEND_ZERO;
 			rt.BlendOpAlpha = D3D12_BLEND_OP_ADD;
 			break;
+		// DX11 と GL にある 3 つの式を、DX12 はまだ持たない。足すと描画結果が変わるので、従来どおり何も設定しない
+		case BlendMode::Screen:
+		case BlendMode::Overlay:
+		case BlendMode::ColorDodge:
+			break;
 		}
 	}
 

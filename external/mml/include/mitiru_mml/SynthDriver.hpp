@@ -63,17 +63,34 @@ public:
 		caps.hardwareEnvelope = false;
 		caps.volumeEvents = true;
 		caps.extendedSyntax = true;
+		caps.glideParam = true;
 		return caps;
 	}
 
 	void noteOn(int channel, int key, int velocity) override
 	{
-		static_cast<void>(velocity);
+		noteOnScaled(channel, key, velocity, 0);
+	}
+
+	void noteOnScaled(int channel, int key, int velocity, int gainMilli) override
+	{
 		if (valid(channel))
 		{
+			const int vel = std::clamp(velocity, 0, 15);
 			m_device.write(static_cast<std::uint32_t>(channel), SynthDevice::REG_NOTE_ON,
-				static_cast<std::uint32_t>(std::clamp(key, 0, 127)));
+				static_cast<std::uint32_t>(std::clamp(key, 0, 127) | (vel << 8))
+					| (static_cast<std::uint32_t>(std::clamp(gainMilli, 0, 65535)) << 16));
 		}
+	}
+
+	void noteOnTuned(int channel, int key, int velocity, int gainMilli, int detune100) override
+	{
+		if (valid(channel) && detune100 != 0)
+		{
+			m_device.write(static_cast<std::uint32_t>(channel), SynthDevice::REG_NOTE_DETUNE,
+				static_cast<std::uint32_t>(static_cast<std::int32_t>(detune100)));
+		}
+		noteOnScaled(channel, key, velocity, gainMilli);
 	}
 
 	void noteOff(int channel) override
@@ -90,7 +107,7 @@ public:
 		if (valid(channel) && voice >= 0)
 		{
 			m_device.write(static_cast<std::uint32_t>(channel), SynthDevice::REG_PRESET,
-				static_cast<std::uint32_t>(std::clamp(voice, 0, SYNTH_PRESET_COUNT - 1)));
+				static_cast<std::uint32_t>(std::clamp(voice, 0, SYNTH_ALL_PRESET_COUNT - 1)));
 		}
 	}
 
@@ -108,10 +125,14 @@ public:
 		setParam(channel, modern_param::PAN, (pan <= 0) ? 0 : (pan == 1 ? 64 : 127), 0);
 	}
 
+	/// @brief レガート。鳴っている音を、Xglide の時間で key へ動かす (Xglide が 0 なら即座に変える)
 	void setPitch(int channel, int key) override
 	{
-		static_cast<void>(channel);
-		static_cast<void>(key);
+		if (valid(channel))
+		{
+			m_device.write(static_cast<std::uint32_t>(channel), SynthDevice::REG_LEGATO,
+				static_cast<std::uint32_t>(std::clamp(key, 0, 127)));
+		}
 	}
 
 	void setParam(int channel, int id, int value, int value2) override

@@ -66,6 +66,30 @@ inline constexpr SongTrackDef NES_SONG[] = {
 	{3, 1, "O4 V10 L16 [CRRR]16"},
 };
 
+/// @brief Game Boy の曲: 矩形波 2 声 (デューティ比を変える)、波形メモリの低音 (triangle)、ノイズ (短周期)
+inline constexpr SongTrackDef GB_SONG[] = {
+	{0, 0, "T150 O4 L8 V13 E G A B >C4 <B A G E4 R4 [EG]2 A4 B4 >C2"},
+	{1, 1, "O4 V9 L8 R4 G B >E4 <B G E4 R2 R2"},
+	{2, 0, "O2 V15 L4 [EEGE]2 [AABB]2"},
+	{3, 1, "O4 V10 L16 [CRRR]16"},
+};
+
+/// @brief SCC の曲: 5 声の波形メモリ (lead = brass、bass = bass、pad = organ、arpeggio = reed、bell = sine)
+inline constexpr SongTrackDef SCC_SONG[] = {
+	{0, 8, "T150 O4 L8 V13 E G A B >C4 <B A G E4 R4 [EG]2 A4 B4 >C2"},
+	{1, 7, "O2 V14 L4 [EEGE]2 [AABB]2"},
+	{2, 6, "O3 V8 L1 E A"},
+	{3, 9, "O5 V9 L16 [EGBG]8 [GBEB]4"},
+	{4, 0, "O6 V7 L8 R4 E G B >E4 <B G E4 R2"},
+};
+
+/// @brief SID (6581) の曲: lead (pulse)、bass (フィルターを通す)、noise の 3 声
+inline constexpr SongTrackDef SID_SONG[] = {
+	{0, 7, "T150 O4 L8 V13 E G A B >C4 <B A G E4 R4 [EG]2 A4 B4 >C2"},
+	{1, 5, "O2 V15 L4 [EEGE]2 [AABB]2"},
+	{2, 4, "O4 V9 L16 [CRRR]16"},
+};
+
 /// @brief 描いた結果のハッシュとフレーム数
 struct RenderedHash
 {

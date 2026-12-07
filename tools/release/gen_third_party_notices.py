@@ -85,6 +85,29 @@ or without modification, either commercially or noncommercially.
 THESE FONTS ARE PROVIDED "AS IS" WITHOUT WARRANTY."""
 
 
+LUMINA_SFX_MIT = """MIT License
+
+Copyright (c) 2026 LuminaBench contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE."""
+
+
 @dataclass(frozen=True)
 class Library:
     name: str
@@ -210,6 +233,21 @@ SECTIONS: list[tuple[str, list[Library]]] = [
         Library("EnTT", "3.13.2", "MIT", "https://github.com/skypjack/entt",
                 ("file", "external/vendored/entt/LICENSE"),
                 when=("include:entt/", "include:mitiru/ecs/EnttBridge.hpp")),
+        # クリップの圧縮 (animation/AnimCompress.hpp) を読んだ物だけに載せる。RTM は ACL の数学
+        Library("ACL (Animation Compression Library)", "2.1.0", "MIT", "https://github.com/nfrechette/acl",
+                ("file", "external/vendored/acl/LICENSE"),
+                when=("include:acl/", "include:mitiru/animation/AnimCompress.hpp")),
+        Library("Realtime Math (RTM, used by ACL)", "2.2.0 (d7982f2)", "MIT", "https://github.com/nfrechette/rtm",
+                ("file", "external/vendored/rtm/LICENSE"),
+                when=("include:rtm/", "include:mitiru/animation/AnimCompress.hpp")),
+        # 効果音のレシピの仕上げ・形・検査の式 (audio/synth/) は lumina-sfx の engine/ と qa/ (MIT) に倣った。音の素材 (recipes/) は使っていない
+        Library("lumina-sfx (engine and QA code only, not its sound library)", "1.1.0", "MIT", "https://github.com/LuminaBench/lumina-sfx",
+                ("text", LUMINA_SFX_MIT),
+                when=("include:mitiru/audio/synth/",)),
+        # renderdoc.dll は配らない。--renderdoc-capture が読む API の宣言 (header) だけが host に入る
+        Library("RenderDoc in-application API (renderdoc_app.h)", "1.41", "MIT", "https://github.com/baldurk/renderdoc",
+                ("file", "external/vendored/renderdoc/LICENSE.md"),
+                when=("include:renderdoc/", "include:mitiru/debug/RenderDocLoad.hpp")),
         # 日本語の文節の表 (ja.json) を C++ の表に写した物。表を引く header を読んだ物だけに載せる
         Library("BudouX (Japanese phrase model and scoring, ported to C++)", "0.9.3 (25946bb)", "Apache-2.0",
                 "https://github.com/google/budoux", ("file", "external/budoux/LICENSE"),
@@ -249,6 +287,30 @@ SECTIONS: list[tuple[str, list[Library]]] = [
                 ("file", "external/libwebm/LICENSE.TXT"), when=("def:MITIRU_HAS_VIDEO_AV1",)),
         Library("Additional IP Rights Grant (Patents) for libwebm", "", "WebM Project patent grant", "https://github.com/webmproject/libwebm",
                 ("file", "external/libwebm/PATENTS.TXT"), when=("def:MITIRU_HAS_VIDEO_AV1",)),
+        Library("Manifold (mesh booleans for the mitiru_shape tool, only with MITIRU_WITH_MANIFOLD)", "3.5.5", "Apache-2.0",
+                "https://github.com/elalish/manifold",
+                ("file", "external/manifold/LICENSE"), when=("def:MITIRU_HAS_MANIFOLD",)),
+        Library("3x3 SVD inside Manifold (src/svd.h)", "", "MIT", "https://github.com/elalish/manifold",
+                ("text", "Copyright (c) 2019 wi-re\n\n" + MIT_BODY), when=("def:MITIRU_HAS_MANIFOLD",)),
+        Library("SVT-AV1 (AV1 encoder for the mitiru_av1 tool, only with MITIRU_WITH_AV1_ENCODE)", "4.3.0", "BSD-3-Clause-Clear",
+                "https://gitlab.com/AOMediaCodec/SVT-AV1",
+                ("file", "external/svt-av1/LICENSE.md"), when=("def:MITIRU_HAS_AV1_ENCODE",)),
+        Library("SVT-AV1 patent license (Alliance for Open Media Patent License 1.0)", "4.3.0", "AOM Patent License 1.0",
+                "https://gitlab.com/AOMediaCodec/SVT-AV1",
+                ("file", "external/svt-av1/PATENTS.md"), when=("def:MITIRU_HAS_AV1_ENCODE",)),
+        Library("libaom-derived code inside SVT-AV1 (third_party/aom, aom_dsp)", "", "BSD-2-Clause",
+                "https://gitlab.com/AOMediaCodec/SVT-AV1",
+                ("file", "external/svt-av1/LICENSE-BSD2.md"), when=("def:MITIRU_HAS_AV1_ENCODE",)),
+        Library("FAST corner detector inside SVT-AV1 (third_party/fastfeat)", "", "BSD-3-Clause",
+                "https://gitlab.com/AOMediaCodec/SVT-AV1",
+                ("file", "external/svt-av1/third_party/fastfeat/LICENSE"), when=("def:MITIRU_HAS_AV1_ENCODE",)),
+        Library("safestringlib inside SVT-AV1 (third_party/safestringlib)", "", "MIT",
+                "https://github.com/intel/safestringlib",
+                ("file", "external/svt-av1/third_party/safestringlib/LICENSE"), when=("def:MITIRU_HAS_AV1_ENCODE",)),
+        Library("ThorVG (Lottie renderer for RmlUi, only with MITIRU_WITH_LOTTIE)", "1.1.4", "MIT", "https://github.com/thorvg/thorvg",
+                ("file", "external/thorvg/LICENSE"), when=("def:MITIRU_HAS_LOTTIE",)),
+        Library("RapidJSON (inside ThorVG's Lottie loader, only with MITIRU_WITH_LOTTIE)", "", "MIT", "https://github.com/Tencent/rapidjson",
+                ("file", "external/thorvg/src/modules/lottie/rapidjson/LICENSE"), when=("def:MITIRU_HAS_LOTTIE",)),
         Library("lunasvg (SVG renderer for RmlUi, only with MITIRU_WITH_SVG)", "", "MIT", "https://github.com/sammycage/lunasvg",
                 ("file", "external/lunasvg/LICENSE"), when=("def:MITIRU_HAS_SVG",)),
         Library("plutovg (inside lunasvg, only with MITIRU_WITH_SVG)", "", "MIT", "https://github.com/sammycage/plutovg",

@@ -12,7 +12,7 @@ namespace mitiru::render::dawn_detail
 bool DawnColorFinishPass::create()
 {
 	const auto& dev = m_ctx.device;
-	wgpu::BindGroupLayoutEntry entries[3]{};
+	wgpu::BindGroupLayoutEntry entries[4]{};
 	entries[0].binding = 0;
 	entries[0].visibility = wgpu::ShaderStage::Fragment;
 	entries[0].buffer.type = wgpu::BufferBindingType::Uniform;
@@ -23,8 +23,12 @@ bool DawnColorFinishPass::create()
 		entries[i].visibility = wgpu::ShaderStage::Fragment;
 		entries[i].texture.sampleType = wgpu::TextureSampleType::UnfilterableFloat;
 	}
+	entries[3].binding = 3;
+	entries[3].visibility = wgpu::ShaderStage::Fragment;
+	entries[3].buffer.type = wgpu::BufferBindingType::Uniform;
+	entries[3].buffer.minBindingSize = sizeof(PaletteFinishCb);
 	wgpu::BindGroupLayoutDescriptor bgl{};
-	bgl.entryCount = 3;
+	bgl.entryCount = 4;
 	bgl.entries = entries;
 	m_layout = dev.CreateBindGroupLayout(&bgl);
 	wgpu::PipelineLayoutDescriptor pl{};
@@ -67,6 +71,16 @@ void DawnColorFinishPass::setLooks(ColorLookSet looks)
 	m_looks = std::move(looks);
 	m_lutTextures.assign(m_looks.looks.size(), wgpu::Texture{});
 	m_lutViews.assign(m_looks.looks.size(), wgpu::TextureView{});
+	m_paletteCbs.assign(m_looks.looks.size(), wgpu::Buffer{});
+	for (std::size_t i = 0; i < m_looks.looks.size(); ++i)
+	{
+		wgpu::BufferDescriptor pd{};
+		pd.label = "mitiru.colorfinish.palette";
+		pd.size = sizeof(PaletteFinishCb);
+		pd.usage = wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst;
+		m_paletteCbs[i] = m_ctx.device.CreateBuffer(&pd);
+		m_ctx.queue.WriteBuffer(m_paletteCbs[i], 0, &m_looks.looks[i].palette, sizeof(PaletteFinishCb));
+	}
 	for (std::size_t i = 0; i < m_looks.luts.size(); ++i)
 	{
 		const ColorLutImage& lut = m_looks.luts[i];
@@ -110,7 +124,7 @@ void DawnColorFinishPass::rebuildGroups()
 	if (!m_copyView) { return; }
 	for (std::size_t i = 0; i < m_groups.size(); ++i)
 	{
-		wgpu::BindGroupEntry be[3]{};
+		wgpu::BindGroupEntry be[4]{};
 		be[0].binding = 0;
 		be[0].buffer = m_cb;
 		be[0].size = sizeof(ColorFinishCb);
@@ -118,9 +132,12 @@ void DawnColorFinishPass::rebuildGroups()
 		be[1].textureView = m_copyView;
 		be[2].binding = 2;
 		be[2].textureView = m_lutViews[i] ? m_lutViews[i] : m_noLutView;
+		be[3].binding = 3;
+		be[3].buffer = m_paletteCbs[i];
+		be[3].size = sizeof(PaletteFinishCb);
 		wgpu::BindGroupDescriptor bg{};
 		bg.layout = m_layout;
-		bg.entryCount = 3;
+		bg.entryCount = 4;
 		bg.entries = be;
 		m_groups[i] = m_ctx.device.CreateBindGroup(&bg);
 	}
@@ -135,7 +152,7 @@ bool DawnColorFinishPass::encode(wgpu::CommandEncoder& encoder, const wgpu::Text
 	if (index >= m_groups.size() || !m_groups[index]) { return false; }
 	const ColorLutImage* lut = m_lutViews[index] ? &m_looks.luts[index] : nullptr;
 	const ColorFinishCb cb = makeColorFinishCb(*spec, lut, m_width, m_height, seed);
-	if (!colorFinishActive(cb)) { return false; }
+	if (!colorFinishActive(cb) && !paletteFinishActive(spec->palette)) { return false; }
 	m_ctx.queue.WriteBuffer(m_cb, 0, &cb, sizeof(cb));
 
 	wgpu::TexelCopyTextureInfo src{};

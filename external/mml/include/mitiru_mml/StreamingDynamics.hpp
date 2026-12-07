@@ -6,12 +6,14 @@
 
 #include <mitiru_mml/Dynamics.hpp>
 #include <mitiru_mml/ModernDsp.hpp>
+#include <mitiru_mml/Playhead.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -166,16 +168,41 @@ public:
 		m_tau = std::max(static_cast<double>(s.releaseMs), 0.1) * 0.001 * rate / 2.302585092994046;
 	}
 
+	/// @brief 合図の位置を、再生位置が作っていく列 (Playhead::triggers) から受け取る版。終わらない曲と区間を使う曲で使う
+	StreamingDuckCurve(std::shared_ptr<Playhead> feed, std::size_t set, std::uint32_t sampleRate, const DuckSettings& s)
+		: StreamingDuckCurve(std::vector<std::uint64_t>{}, sampleRate, s)
+	{
+		m_feed = std::move(feed);
+		m_set = set;
+	}
+
 	[[nodiscard]] float next()
 	{
-		const std::size_t i = m_frame++;
+		const std::uint64_t i = m_frame++;
+		const auto trigger = [&]()
+		{
+			m_stage = Stage::Attack;
+			m_attackStep = (m_floorGain - m_gain) / static_cast<double>(m_attack);
+			m_holdLeft = m_hold;
+		};
+		if (m_feed)
+		{
+			m_feed->ensureFrame(i + 1);
+			std::deque<std::uint64_t>& pending = m_feed->triggers(m_set);
+			while (!pending.empty() && pending.front() <= i)
+			{
+				if (pending.front() == i)
+				{
+					trigger();
+				}
+				pending.pop_front();
+			}
+		}
 		while (m_next < m_triggers.size() && m_triggers[m_next] <= i)
 		{
 			if (m_triggers[m_next] == i)
 			{
-				m_stage = Stage::Attack;
-				m_attackStep = (m_floorGain - m_gain) / static_cast<double>(m_attack);
-				m_holdLeft = m_hold;
+				trigger();
 			}
 			++m_next;
 		}
@@ -229,7 +256,9 @@ private:
 	std::size_t m_holdLeft = 0;
 	double m_releaseDb = 0.0;
 	std::size_t m_next = 0;
-	std::size_t m_frame = 0;
+	std::uint64_t m_frame = 0;
+	std::shared_ptr<Playhead> m_feed;
+	std::size_t m_set = 0;
 };
 
 /// @brief applySidechainCompressor のストリーミング版

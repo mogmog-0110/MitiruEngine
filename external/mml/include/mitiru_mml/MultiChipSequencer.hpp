@@ -51,7 +51,11 @@ public:
 		bool parallelChips = false;       ///< チップごとに別スレッドで描く (結果は変わらない)
 	};
 
-	explicit MultiChipSequencer(const Options& options = Options{}) : m_options(options) {}
+	// Options{} を既定引数にすると、GCC 13 が「Options の既定のメンバー初期化子が、外側のクラスの終わりの前に要る」と断る。
+	// 委譲するコンストラクターなら本体の側で評価されるので通る
+	explicit MultiChipSequencer() : MultiChipSequencer(Options{}) {}
+
+	explicit MultiChipSequencer(const Options& options) : m_options(options) {}
 
 	/// @brief チップを足す
 	/// @param gain このチップの出力にかける係数
@@ -72,7 +76,8 @@ public:
 	/// @param mml MML 文字列
 	/// @param voice 音色番号 (描画の最初に setVoice で設定する)
 	/// @throws std::invalid_argument チップ番号かチャンネル番号が範囲外のとき
-	void addTrack(int chip, int channel, std::string_view mml, int voice = 0)
+	/// @param tuning 微分音の音律。渡すと、音符の鍵が音律の度数になる (Tuning.hpp)
+	void addTrack(int chip, int channel, std::string_view mml, int voice = 0, std::shared_ptr<const Tuning> tuning = nullptr)
 	{
 		const ChannelCaps caps = capsOf(chip, channel);
 		TrackTarget target;
@@ -80,6 +85,7 @@ public:
 		target.chip = static_cast<std::uint32_t>(chip);
 		target.channel = channel;
 		target.caps = caps;
+		target.tuning = std::move(tuning);
 		m_trackEvents.push_back(MmlEventBuilder::fromMelodic(
 			MmlEventBuilder::expandLoops(MmlParser::parse(mml)), target));
 		m_voices.push_back(VoiceSetup{chip, channel, voice});

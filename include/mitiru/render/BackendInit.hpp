@@ -64,6 +64,20 @@ inline bool declareColorLooks3D(IRenderer3D& renderer, const char* manifestPath)
 	return false;
 }
 
+/// @brief host の --color-look (EngineConfig::colorLook3D)。0 以外ならゲームの SceneLook::colorLut より優先して、その番号の組を毎フレーム掛ける。
+///        declareColorLooks3D の後に 1 回呼ぶ
+inline void setHostColorLook3D(IRenderer3D& renderer, int number)
+{
+#ifdef _WIN32
+	if (auto* dx12 = dynamic_cast<Renderer3D_DX12*>(&renderer)) { dx12->setHostColorLook(number); return; }
+#endif
+#ifdef MITIRU_HAS_DAWN
+	dawnSetHostColorLook(renderer, number);
+#endif
+	(void)renderer;
+	(void)number;
+}
+
 /// @brief 色の仕上げのグレインのシード。決定論のフレーム番号を、描く前に毎フレーム渡す
 inline void setColorFinishSeed3D(IRenderer3D& renderer, std::uint32_t frame)
 {

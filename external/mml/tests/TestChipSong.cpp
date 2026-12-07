@@ -113,7 +113,7 @@ TEST_CASE("ChipSong accepts chip and voice aliases and names", "[mml][song]")
 TEST_CASE("ChipSong reports every unreadable line with its line number and builds nothing", "[mml][song]")
 {
 	const auto result = ChipSong::build(
-		"#track chip=sid\nC\n"
+		"#track chip=nosuchchip\nC\n"
 		"#track chip=opm voice=nothing\nC\n"
 		"#track chip=opm bogus=1\nC\n"
 		"#track chip=opm pan=up\nC\n"
@@ -124,7 +124,7 @@ TEST_CASE("ChipSong reports every unreadable line with its line number and build
 	REQUIRE(result.sequencer == nullptr);
 	REQUIRE(result.errors.size() >= 7);
 	REQUIRE(result.errors[0].find("1 行目") != std::string::npos);
-	REQUIRE(result.errors[0].find("sid") != std::string::npos);
+	REQUIRE(result.errors[0].find("nosuchchip") != std::string::npos);
 }
 
 TEST_CASE("ChipSong assigns channels in declaration order and refuses to overflow a chip", "[mml][song]")

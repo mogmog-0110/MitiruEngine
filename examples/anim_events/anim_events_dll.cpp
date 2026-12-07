@@ -126,3 +126,4 @@ struct AnimEvents
 // 実行:  mitiru_host.exe anim_events/anim_events.dll
 MITIRU_ASSERT_NO_PADDING(AnimEvents);
 MITIRU_GAME(AnimEvents);
+MITIRU_RENDER_NEEDS("sky_atmosphere");

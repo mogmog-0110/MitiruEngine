@@ -7,8 +7,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
+
+#include <mitiru_mml/Wavetable.hpp>
 
 namespace mitiru_mml
 {
@@ -24,14 +27,17 @@ struct SynthPatch
 		Triangle = 2,
 		Sine = 3,
 		Noise = 4,
+		Wavetable = 5,
 	};
 
-	/// @brief フィルターの種類 (Xftype の 0〜2 と同じ並び)
+	/// @brief フィルターの種類 (Xftype の 0〜4 と同じ並び)。Ladder と Diode は非線形 (VaFilters.hpp)
 	enum class FilterType : std::uint8_t
 	{
 		LowPass = 0,
 		HighPass = 1,
 		BandPass = 2,
+		Ladder = 3,
+		Diode = 4,
 	};
 
 	/// @brief LFO の波形 (Xlfowave の 0〜4 と同じ並び)
@@ -42,6 +48,13 @@ struct SynthPatch
 		Saw = 2,
 		Square = 3,
 		SampleAndHold = 4,
+	};
+
+	/// @brief グライドとピッチエンベロープの曲線 (Xglidecurve、Xpenvcurve の 0〜1 と同じ並び)
+	enum class Curve : std::uint8_t
+	{
+		Linear = 0,       ///< セントで直線
+		Exponential = 1,  ///< 初めに速く、あとでゆっくり目標に近づく
 	};
 
 	const char* name = "init";
@@ -57,6 +70,13 @@ struct SynthPatch
 	float spread = 0.8f;         ///< 重ねた本数の左右の広がり (0〜1)
 	float sub = 0.0f;            ///< 1 オクターブ下の正弦波の量
 	float noise = 0.0f;          ///< 白色雑音の量
+
+	int table = 0;               ///< Wavetable の波形に使う組み込みの表の番号 (customTable が無いとき)
+	std::shared_ptr<const WavetableBank> customTable; ///< 自分で作った表。あれば table より優先する
+	float wtPos = 0.0f;          ///< 表の位置 0〜1
+	float wtLfo = 0.0f;          ///< LFO が位置を動かす深さ (-1〜1)
+	float wtEnv = 0.0f;          ///< フィルターエンベロープが位置を動かす深さ (-1〜1)
+	float wtVel = 0.0f;          ///< ベロシティ (V / 15) が位置を動かす深さ (-1〜1)
 
 	FilterType filterType = FilterType::LowPass;
 	float cutoffHz = 2000.0f;
@@ -82,14 +102,159 @@ struct SynthPatch
 	float lfoDelaySec = 0.0f;    ///< LFO が全開になるまでの時間
 
 	float gain = 0.5f;
+
+	// --- 表現の追加分。既定の値は、どれも「掛けない」 ---
+	float glideSec = 0.0f;                    ///< レガートで音程が次の音へ動く時間。0 は即座に切り替える
+	Curve glideCurve = Curve::Linear;
+	bool legatoRetrigger = false;             ///< レガートでエンベロープを鳴らし直す
+	float pitchEnvCents = 0.0f;               ///< 発音の瞬間の音程のずれ。pitchEnvSec をかけて 0 に戻る
+	float pitchEnvSec = 0.1f;
+	Curve pitchEnvCurve = Curve::Exponential;
+
+	float lfo2RateHz = 5.0f;
+	LfoWave lfo2Wave = LfoWave::Sine;
+	int lfo2SyncLength = 0;                   ///< 0 より大きいとテンポに合わせ、この音長 (4 = 四分音符) で 1 周する
+	float lfo2DelaySec = 0.0f;                ///< 動き出すまでの時間 (この間は 0 のまま)
+	float lfo2FadeSec = 0.0f;                 ///< 動き出してから全開になるまでの時間
+	float lfo2SmoothSec = 0.0f;               ///< 出力をならす時定数。S&H や矩形波のクリックを避ける
+	float lfo2PitchCents = 0.0f;
+	float lfo2FilterSemitones = 0.0f;
+	float lfo2Amp = 0.0f;                     ///< 音量を揺らす深さ 0〜1
+	float lfo2Pan = 0.0f;                     ///< 定位を揺らす深さ -1〜1
+	float lfo2Wt = 0.0f;                      ///< ウェーブテーブルの位置を動かす深さ -1〜1
+	float lfoSmoothSec = 0.0f;                ///< 1 つ目の LFO の出力をならす時定数
+
+	float velCutoffSemitones = 0.0f;          ///< ベロシティが 0 に近いほどカットオフを下げる半音数
+	float velAmpCurve = 0.0f;                 ///< 発音の音量に (V / 15) の velAmpCurve 乗を掛ける。0 は掛けない
+	float filterDriveDb = 0.0f;               ///< ladder と diode の入力の利得 (dB)。tanh の前に掛け、出力で戻す
+	int accentThreshold = 0;                  ///< この V 以上の音をアクセントにする (1〜15)。0 はアクセントを使わない
+	float accentDecay = 0.2f;                 ///< アクセントの音のフィルターエンベロープのディケイ (秒)
+	float accentSemitones = 0.0f;             ///< アクセントの掃き上げがカットオフを上げる量 (半音)。ladder と diode だけ
+	float accentAmp = 0.0f;                   ///< アクセントの音の音量の上乗せ (割合。0.5 で 1.5 倍)
+	float accentTau = 0.03f;                  ///< 掃き上げのコンデンサの時定数 (秒)。長いほど続くアクセントで積み上がる
 };
 
-/// @brief 組み込みの音色の数
+/// @brief 減算シンセの組み込みの音色の数 (0〜9)
 inline constexpr int SYNTH_PRESET_COUNT = 10;
+/// @brief ウェーブテーブルの組み込みの音色の数 (10〜15)
+inline constexpr int SYNTH_WAVETABLE_PRESET_COUNT = 6;
+inline constexpr int SYNTH_ALL_PRESET_COUNT = SYNTH_PRESET_COUNT + SYNTH_WAVETABLE_PRESET_COUNT;
 
-/// @brief 組み込みの音色。index は MML の @n に当たる
+/// @brief ウェーブテーブルの音色。index は 0〜SYNTH_WAVETABLE_PRESET_COUNT - 1
+[[nodiscard]] inline SynthPatch wavetablePreset(int index)
+{
+	SynthPatch p;
+	p.wave1 = SynthPatch::Wave::Wavetable;
+	switch (index)
+	{
+	case 0: // wt-pad: 母音のテーブルをゆっくり LFO で動かす、動くパッド
+		p.name = "wt-pad";
+		p.table = 1;
+		p.wtPos = 0.5f;
+		p.wtLfo = 0.4f;
+		p.unison = 3;
+		p.unisonDetune = 14.0f;
+		p.spread = 0.8f;
+		p.cutoffHz = 6000.0f;
+		p.keyTrack = 0.6f;
+		p.ampAttack = 0.6f;
+		p.ampDecay = 0.8f;
+		p.ampSustain = 0.9f;
+		p.ampRelease = 1.0f;
+		p.lfoRateHz = 0.2f;
+		p.gain = 0.32f;
+		break;
+	case 1: // wt-bass: 波の折り返しがエンベロープで閉じていくベース
+		p.name = "wt-bass";
+		p.table = 5;
+		p.wtPos = 0.05f;
+		p.wtEnv = 0.7f;
+		p.sub = 0.5f;
+		p.cutoffHz = 2500.0f;
+		p.keyTrack = 0.2f;
+		p.filterDecay = 0.25f;
+		p.filterSustain = 0.15f;
+		p.ampAttack = 0.002f;
+		p.ampDecay = 0.3f;
+		p.ampSustain = 0.85f;
+		p.ampRelease = 0.08f;
+		p.gain = 0.22f;
+		break;
+	case 2: // wt-lead: 強く弾くほど明るいリード (ベロシティが位置を動かす)
+		p.name = "wt-lead";
+		p.table = 0;
+		p.wtPos = 0.45f;
+		p.wtVel = 0.5f;
+		p.wtLfo = 0.08f;
+		p.unison = 2;
+		p.unisonDetune = 10.0f;
+		p.cutoffHz = 7000.0f;
+		p.keyTrack = 0.8f;
+		p.ampAttack = 0.006f;
+		p.ampSustain = 0.85f;
+		p.ampRelease = 0.15f;
+		p.lfoRateHz = 5.5f;
+		p.lfoPitchCents = 12.0f;
+		p.lfoDelaySec = 0.3f;
+		p.gain = 0.45f;
+		break;
+	case 3: // wt-pluck: 発音の直後だけ明るい短い音
+		p.name = "wt-pluck";
+		p.table = 4;
+		p.wtPos = 0.1f;
+		p.wtEnv = 0.7f;
+		p.cutoffHz = 6000.0f;
+		p.keyTrack = 0.6f;
+		p.filterDecay = 0.3f;
+		p.filterSustain = 0.0f;
+		p.ampAttack = 0.001f;
+		p.ampDecay = 0.5f;
+		p.ampSustain = 0.0f;
+		p.ampRelease = 0.1f;
+		p.gain = 0.45f;
+		break;
+	case 4: // wt-organ: ドローバーの混ぜ方がゆっくり変わるオルガン
+		p.name = "wt-organ";
+		p.table = 3;
+		p.wtPos = 0.3f;
+		p.wtLfo = 0.2f;
+		p.cutoffHz = 8000.0f;
+		p.keyTrack = 0.7f;
+		p.ampAttack = 0.01f;
+		p.ampSustain = 1.0f;
+		p.ampRelease = 0.08f;
+		p.lfoRateHz = 0.7f;
+		p.gain = 0.32f;
+		break;
+	case 5: // wt-sweep: パルス幅が動き続けるストリングス風の音
+	default:
+		p.name = "wt-sweep";
+		p.table = 2;
+		p.wtPos = 0.5f;
+		p.wtLfo = 0.5f;
+		p.unison = 5;
+		p.unisonDetune = 18.0f;
+		p.spread = 1.0f;
+		p.cutoffHz = 3500.0f;
+		p.keyTrack = 0.6f;
+		p.ampAttack = 0.35f;
+		p.ampDecay = 0.6f;
+		p.ampSustain = 0.9f;
+		p.ampRelease = 0.8f;
+		p.lfoRateHz = 0.35f;
+		p.gain = 0.22f;
+		break;
+	}
+	return p;
+}
+
+/// @brief 組み込みの音色。index は MML の @n に当たる (0〜9 が減算シンセ、10〜15 がウェーブテーブル)
 [[nodiscard]] inline SynthPatch synthPreset(int index)
 {
+	if (index >= SYNTH_PRESET_COUNT && index < SYNTH_ALL_PRESET_COUNT)
+	{
+		return wavetablePreset(index - SYNTH_PRESET_COUNT);
+	}
 	SynthPatch p;
 	switch (index)
 	{
@@ -255,7 +420,7 @@ inline constexpr int SYNTH_PRESET_COUNT = 10;
 /// @brief 名前から組み込みの音色番号を探す (無ければ -1)
 [[nodiscard]] inline int synthPresetIndex(std::string_view name)
 {
-	for (int i = 0; i < SYNTH_PRESET_COUNT; ++i)
+	for (int i = 0; i < SYNTH_ALL_PRESET_COUNT; ++i)
 	{
 		if (name == synthPreset(i).name)
 		{

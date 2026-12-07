@@ -123,3 +123,4 @@ struct Outdoor3D
 // 実行:  mitiru_host.exe outdoor3d/outdoor3d.dll
 MITIRU_ASSERT_NO_PADDING(Outdoor3D);
 MITIRU_GAME(Outdoor3D);
+MITIRU_RENDER_NEEDS("sky_atmosphere,outdoor_world");

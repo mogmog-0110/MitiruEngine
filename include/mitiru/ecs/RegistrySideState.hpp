@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -40,6 +41,29 @@ struct Writer
 	template <class T>
 	void value(const T& v) { bytes(&v, sizeof(T)); }
 };
+
+/// @brief Writer と同じ呼び口で、書く代わりに FNV-1a (64 bit) を進める。部品ごとの hash が、保存する bytes と同じ並びから決まるようにする
+struct Hasher
+{
+	std::uint64_t hash = 0xCBF29CE484222325ull;
+
+	void bytes(const void* p, std::uint64_t n)
+	{
+		const auto* b = static_cast<const std::uint8_t*>(p);
+		for (std::uint64_t i = 0; i < n; ++i) { hash = (hash ^ b[i]) * 0x100000001B3ull; }
+	}
+	template <class T>
+	void value(const T& v) { bytes(&v, sizeof(T)); }
+};
+
+/// @brief 部品の名前を out に写す。長いときは後ろ (型自身の名前) を残す
+inline void copyPartName(module::SideStatePart& out, std::string_view name) noexcept
+{
+	constexpr std::size_t kCap = sizeof(out.name) - 1;
+	if (name.size() > kCap) { name.remove_prefix(name.size() - kCap); }
+	std::memset(out.name, 0, sizeof(out.name));
+	std::memcpy(out.name, name.data(), name.size());
+}
 
 struct Reader
 {
@@ -108,6 +132,30 @@ public:
 		return true;
 	}
 
+	/// @brief 実体の表と部品の型ごとの hash を out へ最大 cap 個書き、全部の数を返す (ADR 0165)。
+	/// @details 保存する bytes と同じ書き方を通すので、replay の食い違いがどの部品で起きたかをチャンネルの hash より細かく言える。
+	///          名前は実体の表が "(entities)"、部品は型の名前。順番は型の並びのまま
+	std::int32_t partHashes(module::SideStatePart* out, std::int32_t cap) const
+	{
+		std::int32_t n = 0;
+		const auto put = [&](std::string_view name, const registry_state_detail::Hasher& h)
+		{
+			if (out != nullptr && n < cap)
+			{
+				registry_state_detail::copyPartName(out[n], name);
+				out[n].hash = h.hash;
+			}
+			++n;
+		};
+		{
+			registry_state_detail::Hasher h;
+			saveEntities(h);
+			put("(entities)", h);
+		}
+		(hashComponent<Components>(put), ...);
+		return n;
+	}
+
 	/// @brief 並びに無い部品を持つ実体がある型の名前 (", " 区切り)。無ければ空
 	[[nodiscard]] std::string unlistedComponentNames() const
 	{
@@ -146,8 +194,17 @@ private:
 		                 names.c_str());
 	}
 
+	template <class T, class Put>
+	void hashComponent(const Put& put) const
+	{
+		registry_state_detail::Hasher h;
+		saveComponent<T>(h);
+		put(entt::type_id<T>().name(), h);
+	}
+
 	/// @brief 実体の表 (生きている実体の数、空き番号の列を含む全部の実体の値)
-	void saveEntities(registry_state_detail::Writer& w) const
+	template <class W>
+	void saveEntities(W& w) const
 	{
 		const auto* entities = registry.template storage<entt::entity>();
 		const auto  size = entities != nullptr ? static_cast<std::uint32_t>(entities->size()) : 0u;
@@ -173,8 +230,8 @@ private:
 	}
 
 	/// @brief storage の並び (data の順) のまま書く。戻す時も同じ順に足すので、view を回す順が変わらない
-	template <class T>
-	void saveComponent(registry_state_detail::Writer& w) const
+	template <class T, class W>
+	void saveComponent(W& w) const
 	{
 		const auto* storage = registry.template storage<T>();
 		const auto  size = storage != nullptr ? static_cast<std::uint32_t>(storage->size()) : 0u;

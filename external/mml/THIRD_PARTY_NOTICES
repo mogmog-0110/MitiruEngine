@@ -101,3 +101,68 @@ freely, subject to the following restrictions:
 2. Altered source versions must be plainly marked as such, and must not be
    misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
+
+================================================================================
+4. 自前で書いたエミュレーター (外部のソースを含まない)
+   Game Boy の APU (include/mitiru_mml/GbApuDevice.hpp)、Konami SCC (SccDevice.hpp)、
+   MOS 6581 / 8580 SID (SidDevice.hpp) は、公開されているハードウェアの仕様をもとに、この作業の中で書いた。
+   Game Boy は Pan Docs に書かれた APU の動き、SCC は MSX の資料にあるレジスタの並びと周波数の式、
+   SID はデータシートにあるレジスタの並びと ADSR の時間 (ミリ秒) と、ハードウェアの動作を公開している資料にある
+   カウンターの細部 (ADSR の周期の表、指数の減衰の区切り、ノイズの LFSR のタップ) による。
+   他のエミュレーターのソースは、この作業では読んでおらず、コピーもしていない。SID の主な実装
+   (reSID、reSIDfp、libsidplayfp) は GPL なので、参照しない方針で書いた。
+   上の 1〜3 のような、同梱する licence の全文は無い。実機との違いは各ヘッダーの先頭に書いてある。
+
+================================================================================
+5. stb_vorbis (Ogg Vorbis のデコーダー。SF3 のサンプルの展開に使う)
+   場所: external/stb_vorbis/stb_vorbis.c (取得したまま変えていない)
+   出典: https://github.com/nothings/stb  stb_vorbis.c v1.25 (Sean Barrett)
+   licence: パブリックドメイン (Unlicense) と MIT のどちらかを選べる。ファイルの末尾に両方の全文がある
+            (ALTERNATIVE A - MIT License、ALTERNATIVE B - Public Domain)。MitiruMML は条件の軽い B として使う。
+            MIT を選んだ場合の条件は、著作権表示 (Copyright (c) 2017 Sean Barrett) と許諾の文を残すこと。
+   使い方: CMake の静的ライブラリ stb_vorbis として、.c を C++ でコンパイルする。include/mitiru_mml/Sf3Decoder.hpp が
+           stb_vorbis_decode_memory だけを呼ぶ。制限 (stb_vorbis の冒頭に書いてある): floor 0 (2004 年より前の古い Vorbis) は
+           読めない。SF3 は 1 つのサンプルが 1 本の Ogg なので、1 本に複数の Vorbis をつなげた物は扱わない。
+
+================================================================================
+6. 畳み込みリバーブ (外部のソースを含まない)
+   FFT (include/mitiru_mml/RealFft.hpp) は、基数 2 の時間間引きの複素 FFT と、実数列を半分の長さの
+   複素 FFT に詰め替える定石の自前の実装。pocketfft、KissFFT など外部の FFT のソースは使っていない (リポジトリの
+   include/、external/、ビルドの _deps にも無かったため)。したがって同梱する licence の全文は無い。
+   パーティション分割の畳み込み (PartitionedConvolver.hpp) は、時間領域の FIR と、ブロック長が 4 倍ずつ増える overlap-save の段を
+   組み合わせた、公知の方式 (non-uniform partitioned convolution) の自前の実装。
+   サンプルレートの変換 (IrFile.hpp) は、カイザーウィンドウの sinc 補間 (カイザーウィンドウの式と 0 次の変形ベッセル関数の級数は教科書の式)。
+   合成 IR (ReverbIr.hpp) は、シード固定の乱数 (ModernRng) から式で作るので、実在の部屋や機材の IR を含まず、著作権のあるデータは同梱しない。
+   ユーザーが ir= で渡す WAV の IR の権利は、曲を作る側の責任 (OpenAIR の IR などは個別の licence を確かめること)。
+
+================================================================================
+7. Open303 の TeeBeeFilter (synth の Xftype=diode の係数の式と段の更新)
+   場所: include/mitiru_mml/VaFilters.hpp の DiodeFilter (ファイルは同梱せず、式だけを書き写した)
+   出典: https://github.com/midilab/jc303 の src/dsp/open303/rosic_TeeBeeFilter.h と rosic_TeeBeeFilter.cpp
+         (Robin Schmidt の Open303 / rosic を midilab が JC303 に取り込んだもの)
+   licence: MIT (jc303 の README が、rosic_* のファイルを MIT、Copyright 2009 Robin Schmidt としている。
+            同じリポジトリの dfl_* のファイルは AGPL-3.0-or-later なので、読んでも写してもいない)
+   写したもの: TB_303 の型の係数 (b0、k、g の多項式) と、4 段の更新式、帰還の経路の 150 Hz の 1 次のハイパス、
+              レゾナンスの曲げ方 (1 - e^{-3r}) / (1 - e^{-3})。入力の tanh と 2 倍のオーバーサンプリングは自前で足した。
+--------------------------------------------------------------------------------
+MIT License
+
+Copyright (c) 2009 Robin Schmidt
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

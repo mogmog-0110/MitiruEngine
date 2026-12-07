@@ -99,3 +99,4 @@ MITIRU_REFLECT_AUTO(HtmlWorldTags);
 
 MITIRU_ASSERT_NO_PADDING(HtmlWorldTags);
 MITIRU_GAME(HtmlWorldTags);
+MITIRU_RENDER_NEEDS("sky_atmosphere");

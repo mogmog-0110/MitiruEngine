@@ -85,3 +85,4 @@ struct Views3D
 // 実行:  mitiru_host.exe views3d/views3d.dll
 MITIRU_ASSERT_NO_PADDING(Views3D);
 MITIRU_GAME(Views3D);
+MITIRU_RENDER_NEEDS("sky_atmosphere");
